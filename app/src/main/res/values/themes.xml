@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sky">#E6F0FC</color>
+    <color name="brand">#2364E8</color>
+    <!-- Only the window before the first frame; everything else is drawn by Compose (ui/Theme.kt). -->
+    <style name="Theme.Fshare" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/sky</item>
+    </style>
+</resources>

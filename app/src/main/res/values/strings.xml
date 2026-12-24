@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the app's name: like the web page, the app is in English only and its texts are where they are used. -->
+<resources>
+    <string name="app_name" translatable="false">fshare</string>
+</resources>

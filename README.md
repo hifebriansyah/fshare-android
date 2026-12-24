@@ -1,0 +1,53 @@
+# fshare for Android
+
+The native Android app of [fshare](https://github.com/hifebriansyah/fshare) (project `../fshare`): share files between devices on the home network.
+Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later. The server needs no change for it.
+
+## What it does
+
+- The same history as the web page: the newest file at the bottom, grouped by day, this phone's own files on the right. Search by name. The list
+  refreshes every 5 seconds while the app is open.
+- **Send**: choose files in the app, or use Share in any other app. Shared text is sent as a text file. Uploads go one at a time, show their progress,
+  can be cancelled, and go on when the app is left.
+- **Look**: pictures (pinch or tap twice to zoom), video, audio, PDF and text (the first 256 KB).
+- **Download** saves to the phone's Downloads folder, also after the app is closed.
+- **Remove** asks first: it removes the file for everyone.
+
+## Server address
+
+It starts with `mf-asus.local:3004`. Tap "fshare" at the top to change it. Names that end in `.local` do not work on every phone (older versions
+of Android and some networks do not look them up): use the computer's IP address then. Without a port, 3004 is used.
+
+There is no login and the connection is plain HTTP, like the web page: anyone on the network can read and remove the files. Use it on a trusted
+network only.
+
+## Build
+
+Needs JDK 17 and the Android SDK with platform 36 (`ANDROID_HOME`).
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+./gradlew testDebugUnitTest lintDebug assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+The release APK is signed with this machine's debug key, which is fine for installing it by hand.
+
+To try it without touching the real files, run the server on this computer with another home folder, and give the emulator the address `10.0.2.2`:
+
+```bash
+cd ../fshare && cargo build && HOME=/tmp/fshare-test ./target/debug/fshare
+```
+
+## Files
+
+| File | What it is |
+|---|---|
+| `Files.kt` | A shared file, the history by day, names, sizes and addresses |
+| `Api.kt` | The server's API |
+| `Uploads.kt` | The queue, and the service that keeps it going |
+| `FshareViewModel.kt` | The list, what other apps share, downloads |
+| `Settings.kt` | The server's address, and which files this phone sent |
+| `ui/App.kt`, `ui/Viewer.kt` | The history, and a file over the whole screen |
+| `ui/Pictures.kt`, `ui/Wallpaper.kt`, `ui/Theme.kt` | Small pictures, the doodles behind the history, colours |
+| `tools/make_icons.py` | Writes the icons ([Lucide](https://lucide.dev), ISC License) and the logo as vector drawables |

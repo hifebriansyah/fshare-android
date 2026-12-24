@@ -1,0 +1,57 @@
+package id.situs.fshare
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FilesTest {
+    private fun file(id: String, at: String, name: String = "$id.txt") = SharedFile(id, name, 1, Instant.parse(at), null)
+
+    @Test fun `reads the server's list`() {
+        val files = parseFiles(
+            """[{"id":"a","name":"x.mp4","size":42770684,"addedAt":"2026-12-23T06:57:38.254863989Z","previewType":"video/mp4"},
+                {"id":"b","name":"y.mov","size":0,"addedAt":"2026-12-23T06:56:55Z"},{"id":"c","name":"z","size":1,"addedAt":"2026-12-23T06:56:55Z","previewType":"application/pdf"}]""",
+        )
+        assertEquals(listOf(Kind.VIDEO, Kind.OTHER, Kind.PDF), files.map { it.kind })
+        assertEquals(42770684L, files[0].size)
+        assertNull(files[1].previewType)
+    }
+
+    @Test fun `days are the phone's days, and their names come after their files`() {
+        val files = listOf(file("a", "2026-12-24T18:00:00Z"), file("b", "2026-12-24T16:00:00Z"), file("c", "2026-12-20T00:00:00Z"))
+        val rows = timeline(files, "", LocalDate.of(2026, 12, 25), ZoneId.of("Asia/Jakarta"), Locale.ENGLISH) // 01:00 on the 25th, 23:00 on the 24th
+        assertEquals(listOf("a", "Today", "b", "Yesterday", "c", "Dec 20, 2026"), rows.map { if (it is Row.Item) it.file.id else (it as Row.Day).label })
+        assertEquals(listOf("b", "Yesterday"), timeline(files, " B.TX ", LocalDate.of(2026, 12, 25), ZoneId.of("Asia/Jakarta"), Locale.ENGLISH).map { if (it is Row.Item) it.file.id else (it as Row.Day).label })
+    }
+
+    @Test fun `sizes and lengths`() {
+        assertEquals(listOf("0 B", "1,023 B", "1 KB", "40.8 MB", "2,048 TB"), listOf(0, 1023, 1024, 42770684, 2048L shl 40).map { sizeLabel(it.toLong(), Locale.ENGLISH) })
+        assertEquals(listOf("0:05", "12:05", "1:00:00"), listOf(5_900L, 725_000, 3_600_000).map(::durationLabel))
+    }
+
+    @Test fun `names the server takes`() {
+        assertEquals("a_b_c.txt", uploadName("a/b\\c.txt"))
+        assertEquals("Shared file", uploadName(null))
+        assertEquals("Shared file", uploadName("  "))
+        val long = uploadName("😀".repeat(200) + ".jpeg")
+        assertTrue(long.toByteArray().size in 505..512)
+        assertTrue(long.endsWith("😀.jpeg"))
+        assertEquals("what_ 1_2.txt", saveName("what? 1:2.txt"))
+        assertEquals("file", saveName(".."))
+    }
+
+    @Test fun `server addresses`() {
+        assertEquals(DEFAULT_SERVER, serverAddress(" mf-asus.local "))
+        assertEquals("http://192.168.1.5:3004", serverAddress("192.168.1.5"))
+        assertEquals("http://192.168.1.5:80", serverAddress("http://192.168.1.5:80/"))
+        assertEquals("https://files.example.com", serverAddress("https://Files.example.com"))
+        for (bad in listOf("", "two words", "http://", "host:99999", "ftp://host/x", "host/path")) assertNull(bad, serverAddress(bad))
+        assertEquals("mf-asus", serverName(DEFAULT_SERVER))
+        assertEquals("192.168.1.5", serverName("http://192.168.1.5:3004"))
+    }
+}
