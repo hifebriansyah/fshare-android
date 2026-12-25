@@ -39,7 +39,7 @@ import androidx.compose.ui.window.Dialog
 import id.situs.fshare.Kind
 import id.situs.fshare.R
 
-// The colours of the web page (../fshare/index.html), which has one theme only: light.
+// The colours of the web page (../fshare-web/index.html), which has one theme only: light.
 val Blue = Color(0xFF2364E8)
 val Ink = Color(0xFF172942)
 val Muted = Color(0xFF61728A)

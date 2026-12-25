@@ -17,7 +17,7 @@ import org.json.JSONObject
 /** What the server said about a request it refused. */
 class Refused(message: String) : IOException(message)
 
-/** The fshare server (../fshare/src/main.rs). [base] is e.g. http://mf-asus.local:3004. */
+/** The fshare server (../fshare-web/src/main.rs). [base] is e.g. http://mf-asus.local:3004. */
 class Api(val base: String) {
     fun fileUrl(id: String) = "$base/files/$id"
     fun previewUrl(id: String) = "$base/preview/$id"

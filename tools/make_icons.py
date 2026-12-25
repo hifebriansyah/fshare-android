@@ -3,14 +3,14 @@
 
     python3 tools/make_icons.py
 
-The icons come from lucide-react (../guru/node_modules, or the path given); the logo is the paper plane of ../fshare/index.html.
+The icons come from lucide-react (../guru-web/node_modules, or the path given); the logo is the paper plane of ../fshare-web/index.html.
 """
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LUCIDE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent / "guru/node_modules/lucide-react"
+LUCIDE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent / "guru-web/node_modules/lucide-react"
 PLANE = "M3,10L21,3l-5,18l-5,-7l-8,-4ZM11,14L21,3"
 OUT = ROOT / "app/src/main/res/drawable"
 ICONS = ["search", "x", "plus", "paperclip", "download", "trash-2", "play", "arrow-down", "image", "video", "music", "file-text", "server"]

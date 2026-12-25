@@ -22,7 +22,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.LayoutDirection
 
-// The doodles behind the history: the pattern "doodles" of ../fshare/index.html, 440 by 360 and repeated.
+// The doodles behind the history: the pattern "doodles" of ../fshare-web/index.html, 440 by 360 and repeated.
 private const val WIDTH = 440f
 private const val HEIGHT = 360f
 

@@ -1,6 +1,6 @@
 # fshare for Android
 
-The native Android app of [fshare](https://github.com/hifebriansyah/fshare) (project `../fshare`): share files between devices on the home network.
+The native Android app of [fshare](https://github.com/hifebriansyah/fshare-web) (project `../fshare-web`): share files between devices on the home network.
 Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later. The server needs no change for it.
 
 ## What it does
@@ -36,7 +36,7 @@ The release APK is signed with this machine's debug key, which is fine for insta
 To try it without touching the real files, run the server on this computer with another home folder, and give the emulator the address `10.0.2.2`:
 
 ```bash
-cd ../fshare && cargo build && HOME=/tmp/fshare-test ./target/debug/fshare
+cd ../fshare-web && cargo build && HOME=/tmp/fshare-test ./target/debug/fshare
 ```
 
 ## Files
