@@ -3,6 +3,7 @@ package id.situs.fshare.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -60,6 +62,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -72,10 +76,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -88,8 +94,10 @@ import id.situs.fshare.Api
 import id.situs.fshare.FshareViewModel
 import id.situs.fshare.Kind
 import id.situs.fshare.R
+import id.situs.fshare.Place
 import id.situs.fshare.Row as HistoryRow
 import id.situs.fshare.SharedFile
+import id.situs.fshare.Sync
 import id.situs.fshare.Upload
 import id.situs.fshare.durationLabel
 import id.situs.fshare.serverAddress
@@ -100,6 +108,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
@@ -108,14 +117,18 @@ fun App(model: FshareViewModel) {
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { model.watch() } }
     var address by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope() // of the whole screen: a dialog that closes would end its own
+    var acting by remember { mutableStateOf<Acting?>(null) }
+    BackHandler(model.place != Place() && model.viewed == null) { model.up() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.send(it) }
     val download = rememberDownload(model)
     Box(Modifier.fillMaxSize().background(Sky)) {
         Wallpaper()
         Column(Modifier.fillMaxSize().imePadding()) {
-            Header(model) { address = true }
-            if (model.loggedOut) Login(model, Modifier.weight(1f)) else History(model, Modifier.weight(1f), download) { address = true }
-            if (!model.loggedOut) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+            Header(model, { address = true }) { acting = it }
+            if (model.api.private && !model.loggedOut && model.place == Place() && model.query.isBlank()) SyncBar(model)
+            if (model.loggedOut) Login(model, Modifier.weight(1f)) else History(model, Modifier.weight(1f), download, { acting = Acting.Menu(it) }) { address = true }
+            if (!model.loggedOut && !model.place.trash) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                 Row(
                     Modifier.widthIn(max = 820.dp).fillMaxWidth().shadow(4.dp, CircleShape).background(Color.White).clickable(role = Role.Button) { picker.launch(arrayOf("*/*")) }.padding(start = 18.dp, top = 7.dp, end = 7.dp, bottom = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -130,6 +143,7 @@ fun App(model: FshareViewModel) {
         model.viewed?.let { Viewer(model.api, it, { download(it) }) { model.viewed = null } }
     }
     if (address) AddressDialog(model) { address = false }
+    acting?.let { now -> Actions(model, now, scope) { acting = it } }
 }
 
 /** Android 9 and older ask before the first file is saved. */
@@ -152,7 +166,7 @@ private fun rememberDownload(model: FshareViewModel): (SharedFile) -> Unit {
 }
 
 @Composable
-private fun Header(model: FshareViewModel, onAddress: () -> Unit) {
+private fun Header(model: FshareViewModel, onAddress: () -> Unit, onAct: (Acting) -> Unit) {
     Column(Modifier.fillMaxWidth().shadow(3.dp).background(Color.White).statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             Modifier.widthIn(max = 844.dp).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
@@ -176,7 +190,7 @@ private fun Header(model: FshareViewModel, onAddress: () -> Unit) {
                     }
                 }
             }
-            Search(model.query, { model.query = it }, Modifier.widthIn(max = 235.dp).weight(.85f))
+            Search(model.query, model::search, Modifier.widthIn(max = 235.dp).weight(.85f))
         }
         Row(
             Modifier.widthIn(max = 844.dp).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
@@ -187,6 +201,133 @@ private fun Header(model: FshareViewModel, onAddress: () -> Unit) {
             Spacer(Modifier.weight(1f))
             if (model.api.private && !model.loggedOut) Button("Log out", back = Color.Transparent, ink = Muted, onClick = model::logout)
         }
+        if (!model.loggedOut) Places(model, onAct)
+    }
+}
+
+/** What a dialog is open for. */
+private sealed interface Acting {
+    data class Menu(val item: SharedFile) : Acting
+    data class Rename(val item: SharedFile) : Acting
+    data class Move(val item: SharedFile, val folders: List<Pair<String, String>>) : Acting
+    data class Delete(val item: SharedFile) : Acting
+    data object NewFolder : Acting
+    data object EmptyTrash : Acting
+}
+
+@Composable
+private fun Actions(model: FshareViewModel, now: Acting, scope: CoroutineScope, next: (Acting?) -> Unit) {
+    val close = { next(null) }
+    when (now) {
+        is Acting.Menu -> {
+            val item = now.item
+            Choose(
+                item.name, close,
+                if (item.inTrash) listOf(Choice(R.drawable.ic_folder, "Put back") { model.putBack(item) }, Choice(R.drawable.ic_trash_2, "Delete for good", danger = true) { next(Acting.Delete(item)) })
+                else listOfNotNull(
+                    Choice(R.drawable.ic_pencil, "Rename") { next(Acting.Rename(item)) },
+                    if (item.isFolder) null else Choice(R.drawable.ic_folder, "Move to a folder") { scope.launch { model.folders()?.let { next(Acting.Move(item, it)) } } },
+                    Choice(R.drawable.ic_trash_2, "Move to trash", danger = true) { model.trash(item) },
+                ),
+            )
+        }
+        is Acting.Move -> Choose("Move to", close, listOf(Choice(R.drawable.ic_folder, if (model.api.private) "My files" else "Shared") { model.move(now.item, null) }) +
+            now.folders.map { (id, path) -> Choice(R.drawable.ic_folder, path) { model.move(now.item, id) } })
+        is Acting.Rename -> NameDialog("Rename", now.item.name, close) { if (it != now.item.name) model.rename(now.item, it) }
+        Acting.NewFolder -> NameDialog("New folder", "", close, model::newFolder)
+        is Acting.Delete -> Ask("Delete for good?", close, "Delete", danger = true, onAction = { close(); model.deleteForGood(now.item) }) {
+            Label("${now.item.name} is deleted${if (now.item.isFolder) " with everything in it" else ""}. This cannot be undone.")
+        }
+        Acting.EmptyTrash -> Ask("Empty the trash?", close, "Empty", danger = true, onAction = { close(); model.emptyTrash() }) {
+            Label("Everything in it is deleted${if (model.api.private) "" else " for everyone"}. This cannot be undone.")
+        }
+    }
+}
+
+@Composable
+private fun NameDialog(title: String, name: String, onClose: () -> Unit, onSave: (String) -> Unit) {
+    // the name is chosen without its extension, so typing replaces just that
+    var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(name, TextRange(0, name.lastIndexOf('.').takeIf { it > 0 } ?: name.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val save = {
+        if (text.text.isNotBlank()) {
+            onClose()
+            onSave(text.text.trim())
+        }
+    }
+    Ask(title, onClose, "Save", onAction = save) {
+        BasicTextField(
+            text, { text = it }, Modifier.focusRequester(focus).fillMaxWidth().background(Field, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFD5DFEB), RoundedCornerShape(12.dp)).padding(14.dp).semantics { contentDescription = "Name" },
+            singleLine = true, textStyle = type(), cursorBrush = SolidColor(Blue), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { save() }),
+        )
+    }
+}
+
+/** The way back to the top, and the folders in here. */
+@Composable
+private fun Places(model: FshareViewModel, onAct: (Acting) -> Unit) {
+    val path = model.listed?.path.orEmpty()
+    val trash = model.place.trash
+    val searching = model.query.isNotBlank()
+    LazyRow(
+        Modifier.widthIn(max = 844.dp).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (trash || path.isNotEmpty()) {
+            item { Button("All files", back = Color.Transparent, ink = Muted) { model.go(Place()) } }
+            for (step in path.dropLast(1)) item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label("/", style = type(color = Muted))
+                    Button(step.name, back = Color.Transparent, ink = Muted) { model.go(Place(step.id)) }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label("/", style = type(color = Muted))
+                    Label(if (trash) "Trash" else path.last().name, Modifier.padding(horizontal = 10.dp), type(14.sp, weight = FontWeight.Bold), maxLines = 1)
+                    if (!trash) IconButton(R.drawable.ic_ellipsis, "Rename or remove this folder", icons = 18.dp) { onAct(Acting.Menu(path.last())) }
+                }
+            }
+        }
+        items(model.listed?.folders.orEmpty().filter { it.name.contains(model.query.trim(), ignoreCase = true) }, key = { it.id }) { folder ->
+            Button(folder.name, Modifier.widthIn(max = 220.dp), R.drawable.ic_folder, Field, Ink) { if (trash) onAct(Acting.Menu(folder)) else model.go(Place(folder.id)) }
+        }
+        if (trash) {
+            if (model.listed?.let { it.files.isNotEmpty() || it.folders.isNotEmpty() } == true) item { Button("Empty trash", icon = R.drawable.ic_trash_2, back = Color.Transparent, ink = Muted) { onAct(Acting.EmptyTrash) } }
+        } else if (!searching) {
+            item { Button("New folder", icon = R.drawable.ic_folder_plus, back = Color.Transparent, ink = Muted) { onAct(Acting.NewFolder) } }
+            if (path.isEmpty() && model.place == Place()) item { Button("Trash", icon = R.drawable.ic_trash_2, back = Color.Transparent, ink = Muted) { model.go(Place(trash = true)) } }
+        }
+    }
+}
+
+/** Turns photo sync on and off, and says how it goes. */
+@Composable
+private fun SyncBar(model: FshareViewModel) {
+    val context = LocalContext.current
+    val sync = model.sync
+    var asking by rememberSaveable { mutableStateOf(false) }
+    var refused by rememberSaveable { mutableStateOf(false) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        refused = !Sync.mayRead(context)
+        if (!refused) sync.turn(true)
+    }
+    Row(
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).widthIn(max = 820.dp).fillMaxWidth().shadow(1.dp, RoundedCornerShape(16.dp)).background(Color.White).padding(start = 14.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    ) {
+        Icon(R.drawable.ic_image, Blue)
+        Column(Modifier.weight(1f)) {
+            Label("Photo sync", style = type(14.sp, weight = FontWeight.SemiBold))
+            val text = sync.sending?.let { "Sending ${it.first} of ${it.second}" } ?: if (sync.on) sync.state.ifEmpty { "On" } else if (refused) "Allow all photos in the phone's settings first" else "Off"
+            Label(text, style = type(13.sp, if (refused && !sync.on) Red else Muted), maxLines = 2)
+        }
+        if (sync.on) Button("Turn off", back = Color(0xFFEEF3FA), ink = Ink) { sync.turn(false) } else Button("Turn on") { asking = true }
+    }
+    if (asking) Ask("Turn on photo sync?", { asking = false }, "Turn on", onAction = { asking = false; if (Sync.mayRead(context)) sync.turn(true) else permissions.launch(Sync.PERMISSIONS) }) {
+        Label("All photos, videos and voice recordings on this phone are copied to My files, the old ones and every new one. Only on Wi-Fi.")
+        Label("Nothing is ever deleted: not on this phone, and not on the server when you delete it here.", style = type(14.sp, Muted))
     }
 }
 
@@ -259,15 +400,14 @@ private fun Search(value: String, onChange: (String) -> Unit, modifier: Modifier
 
 /** The files, the newest at the bottom, and under them what is on its way. The list is drawn from the bottom up. */
 @Composable
-private fun History(model: FshareViewModel, modifier: Modifier, onDownload: (SharedFile) -> Unit, onAddress: () -> Unit) {
+private fun History(model: FshareViewModel, modifier: Modifier, onDownload: (SharedFile) -> Unit, onMenu: (SharedFile) -> Unit, onAddress: () -> Unit) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val locale = LocalConfiguration.current.locales[0]
     val today = LocalDate.now() // the list is asked for every five seconds, but this is only read when something changed
     val files = model.files
     val rows = remember(files, model.query, today, locale) { timeline(files.orEmpty(), model.query, today, ZoneId.systemDefault(), locale) }
-    val uploads = model.uploads.list.filter { it.api.private == model.api.private }
-    var removing by remember { mutableStateOf<SharedFile?>(null) }
+    val uploads = model.uploads.list.filter { it.api.private == model.api.private && !model.place.trash && it.folder == model.place.folder }
 
     val latest by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 150 } }
     // whoever is at the end stays there when something is added; only a scroll by hand changes that
@@ -300,7 +440,7 @@ private fun History(model: FshareViewModel, modifier: Modifier, onDownload: (Sha
                     is HistoryRow.Day -> Label(row.label, Modifier.padding(top = 10.dp).shadow(1.dp, CircleShape).background(Color.White).padding(horizontal = 14.dp, vertical = 5.dp), type(13.sp, Color(0xFF506682), FontWeight.SemiBold))
                     is HistoryRow.Item -> {
                         val own = model.api.private || row.file.id in model.sent
-                        Message(own, { IconButton(R.drawable.ic_trash_2, "Remove ${row.file.name}", tint = Color(0xFF5A7192), icons = 18.dp) { removing = row.file } }) {
+                        Message(own, { IconButton(R.drawable.ic_ellipsis, "Rename, move or remove ${row.file.name}", tint = Color(0xFF5A7192), icons = 18.dp) { onMenu(row.file) } }) {
                             FileBubble(model.api, row.file, own, Modifier.widthIn(max = bubble), { model.viewed = row.file }) { onDownload(row.file) }
                         }
                     }
@@ -310,11 +450,6 @@ private fun History(model: FshareViewModel, modifier: Modifier, onDownload: (Sha
         if (!latest) Button("Jump to latest", Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).shadow(4.dp, CircleShape), R.drawable.ic_arrow_down, Color.White, Color(0xFF1558CF)) {
             follow = true
             scope.launch { list.scrollToItem(0) }
-        }
-    }
-    removing?.let { file ->
-        Ask("Remove this file?", { removing = null }, "Remove", danger = true, onAction = { removing = null; model.remove(file) }) {
-            Label("${file.name} is removed from fshare${if (model.api.private) "" else " for everyone"}. This cannot be undone.")
         }
     }
 }
@@ -379,10 +514,13 @@ private fun Empty(model: FshareViewModel, onAddress: () -> Unit) {
     val lost = model.files == null
     if (lost && !model.failed) return // the first answer is still on its way
     val searching = !lost && model.query.isNotBlank()
+    val trash = model.place.trash
+    val folder = model.place.folder != null
+    if (trash && model.listed?.folders?.isNotEmpty() == true) return
     Column(Modifier.fillMaxSize().padding(30.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Box(Modifier.size(62.dp).background(Color.White, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) { Icon(if (lost) R.drawable.ic_server else R.drawable.logo, Blue, 30.dp) }
-        Label(if (lost) "Can't reach the server" else if (searching) "No matching files" else "No files yet", Modifier.padding(top = 14.dp, bottom = 4.dp), type(18.sp, Color(0xFF223D62), FontWeight.Bold))
-        val text = if (lost) "Nothing answers at ${model.api.base.substringAfter("://")}. The phone has to be on the same network." else if (searching) "Try a different file name." else if (model.api.private) "Files you send here are only for you." else "Send a file to start your history."
+        Label(if (lost) "Can't reach the server" else if (searching) "No matching files" else if (trash) "The trash is empty" else if (folder) "No files in this folder" else "No files yet", Modifier.padding(top = 14.dp, bottom = 4.dp), type(18.sp, Color(0xFF223D62), FontWeight.Bold))
+        val text = if (lost) "Nothing answers at ${model.api.base.substringAfter("://")}. The phone has to be on the same network." else if (searching) "Try a different file name." else if (trash) "What you remove stays here for 30 days." else if (folder) "Files you send now go in here." else if (model.api.private) "Files you send here are only for you." else "Send a file to start your history."
         Label(text, Modifier.widthIn(max = 320.dp), type(color = Color(0xFF4C6588)).copy(textAlign = TextAlign.Center))
         if (lost) Button("Change address", Modifier.padding(top = 16.dp), onClick = onAddress)
     }

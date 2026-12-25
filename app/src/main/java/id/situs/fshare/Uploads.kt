@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 class FshareApp : Application() {
     val settings by lazy { Settings(this) }
     val uploads by lazy { Uploads(this, settings) }
+    val sync by lazy { Sync(this, settings) }
 }
 
 /** Something to send: a file another app gave access to, or a piece of text. */
@@ -47,8 +48,8 @@ sealed interface Source {
     data class Text(val name: String, val text: String) : Source
 }
 
-/** [api] is where it goes: what is shown may have changed when its turn comes. */
-class Upload(val id: Int, val source: Source, val api: Api, name: String) {
+/** [api] and [folder] are where it goes: what is shown may have changed when its turn comes. */
+class Upload(val id: Int, val source: Source, val api: Api, val folder: String?, name: String) {
     var name by mutableStateOf(name)
     var started by mutableStateOf(false)
     var progress by mutableFloatStateOf(-1f) // -1 while the size is not known
@@ -66,10 +67,10 @@ class Uploads(private val app: Application, private val settings: Settings) {
     val waiting get() = list.filter { it.error == null }
     val finished = MutableSharedFlow<Pair<Api, SharedFile>>(extraBufferCapacity = 64)
 
-    fun add(sources: List<Source>) {
+    fun add(sources: List<Source>, folder: String?) {
         if (sources.isEmpty()) return
         val api = settings.api
-        val added = sources.map { Upload(++last, it, api, if (it is Source.Text) it.name else "Shared file") }
+        val added = sources.map { Upload(++last, it, api, folder, if (it is Source.Text) it.name else "Shared file") }
         list += added
         scope.launch { // the names, before it is their turn
             for (upload in added) if (upload.source is Source.Content) withContext(Dispatchers.IO) { nameOf(upload.source.uri) }?.let { upload.name = uploadName(it) }
@@ -95,8 +96,10 @@ class Uploads(private val app: Application, private val settings: Settings) {
             val file = withContext(Dispatchers.IO) {
                 val (name, size, stream) = open(upload.source)
                 upload.name = name
-                stream.use { content -> upload.api.upload(name, size, content) { if (size > 0) upload.progress = it.toFloat() / size } }
+                val to = upload.folder?.let { mapOf("folder" to it) }.orEmpty()
+                stream.use { content -> upload.api.upload(name, size, content, to) { if (size > 0) upload.progress = it.toFloat() / size } }
             }
+            (upload.source as? Source.Content)?.let { sendThumbnail(app, upload.api, file, it.uri) }
             if (!upload.api.private) settings.sent += file.id
             finished.emit(upload.api to file)
             list -= upload
@@ -135,13 +138,14 @@ class UploadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         newest = startId
         val uploads = (application as FshareApp).uploads
+        val sync = (application as FshareApp).sync
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-        fun show() = ServiceCompat.startForeground(this, 1, notification(uploads.waiting), type)
+        fun show() = ServiceCompat.startForeground(this, 1, notification(uploads.waiting, sync), type)
         show()
         if (scope == null) scope = MainScope().apply {
             launch {
-                snapshotFlow { uploads.waiting.map { it.id to (it.progress * 100).toInt() } }.conflate().collect {
-                    if (it.isEmpty()) stopSelf(newest)
+                snapshotFlow { uploads.waiting.map { it.id to (it.progress * 100).toInt() } to sync.sending }.conflate().collect { (files, photos) ->
+                    if (files.isEmpty() && photos == null) stopSelf(newest)
                     else show()
                     delay(500)
                 }
@@ -150,11 +154,17 @@ class UploadService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun notification(waiting: List<Upload>): Notification {
+    private fun notification(waiting: List<Upload>, sync: Sync): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "Uploads", NotificationManager.IMPORTANCE_LOW))
         val now = waiting.firstOrNull()
+        val photos = sync.sending
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.logo).setColor(getColor(R.color.brand)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .apply {
+                if (now != null || photos == null) return@apply
+                setContentTitle("Photo sync").setContentText("Sending ${photos.first} of ${photos.second}").setProgress(photos.second, photos.first, false)
+                return build()
+            }
             .setContentTitle(if (waiting.size > 1) "Uploading ${waiting.size} files" else "Uploading").setContentText(now?.name)
             .setProgress(100, ((now?.progress ?: 0f) * 100).toInt().coerceAtLeast(0), now == null || now.progress < 0).build()
     }
@@ -182,6 +192,7 @@ class UploadService : Service() {
                 ContextCompat.startForegroundService(context, intent)
             } catch (_: SecurityException) { // an app that does not let its file be passed on
                 ContextCompat.startForegroundService(context, Intent(context, UploadService::class.java))
+            } catch (_: IllegalStateException) { // the app was left just now; it goes on as long as Android lets it
             }
         }
     }

@@ -12,8 +12,14 @@ import org.json.JSONObject
 
 enum class Kind { IMAGE, VIDEO, AUDIO, PDF, TEXT, OTHER }
 
-/** A file on the server. [previewType] is the type the server shows it as, null when it has no preview. */
-data class SharedFile(val id: String, val name: String, val size: Long, val addedAt: Instant, val previewType: String?) {
+/** A file or a folder on the server. [previewType] is the type the server shows it as, null when it has no preview. */
+data class SharedFile(
+    val id: String, val name: String, val size: Long, val addedAt: Instant, val previewType: String?,
+    /** the id of the folder it is in, null at the top */
+    val folder: String? = null,
+    val isFolder: Boolean = false,
+    val inTrash: Boolean = false,
+) {
     val kind: Kind
         get() = when {
             previewType == null -> Kind.OTHER
@@ -21,15 +27,28 @@ data class SharedFile(val id: String, val name: String, val size: Long, val adde
             else -> Kind.entries.find { previewType.startsWith(it.name.lowercase(Locale.ROOT) + "/") } ?: Kind.OTHER
         }
 
-    /** the server makes small pictures of these only */
-    val hasThumbnail get() = previewType == "image/jpeg" || previewType == "image/png"
+    /** the server has small pictures of these only; the one of a HEIC comes from the phone that sent it */
+    val hasThumbnail get() = previewType in setOf("image/jpeg", "image/png", "image/heic")
 }
 
 fun parseFile(o: JSONObject) = SharedFile(
     o.getString("id"), o.getString("name"), o.getLong("size"), Instant.parse(o.getString("addedAt")), if (o.has("previewType")) o.getString("previewType") else null,
+    if (o.has("folder")) o.getString("folder") else null, o.optBoolean("isFolder"), o.has("trashedAt"),
 )
 
-fun parseFiles(json: String): List<SharedFile> = JSONArray(json).let { list -> List(list.length()) { parseFile(list.getJSONObject(it)) } }
+private fun parseFiles(list: JSONArray) = List(list.length()) { parseFile(list.getJSONObject(it)) }
+
+/** What is in a place: [path] are the folders from the top down to it, [files] the newest first. With [tag] the server can tell that nothing changed. */
+data class Listed(val path: List<SharedFile>, val folders: List<SharedFile>, val files: List<SharedFile>, val tag: String? = null)
+
+fun parseListed(json: String, tag: String? = null): Listed = JSONObject(json).let { Listed(parseFiles(it.getJSONArray("path")), parseFiles(it.getJSONArray("folders")), parseFiles(it.getJSONArray("files")), tag) }
+
+/** Whether a sound is of a voice recorder, from where it is kept. Recorded phone calls are left out: the other person did not agree. */
+fun isVoiceRecording(path: String): Boolean {
+    val folders = path.lowercase(Locale.ROOT).split('/').dropLast(1)
+    if (folders.any { it == "call" || it == "calls" || it == "call_rec" || it.startsWith("call record") }) return false
+    return folders.any { it in setOf("recordings", "sound_recorder", "soundrecorder", "voice recorder", "voice recordings", "sound recordings") }
+}
 
 /** A row of the history: the name of a day, or a file. */
 sealed interface Row {

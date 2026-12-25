@@ -27,7 +27,18 @@ class Settings(context: Context) {
         get() = savedToken
         set(value) {
             savedToken = value
+            if (value == null) sync = false // whoever logs in next did not ask for it
             prefs.edit { putString("token", value) }
+        }
+
+    private var savedSync by mutableStateOf(prefs.getBoolean("sync", false))
+
+    /** Whether new photos, videos and voice recordings go to the account by themselves. */
+    var sync: Boolean
+        get() = savedSync
+        set(value) {
+            savedSync = value
+            prefs.edit { putBoolean("sync", value) }
         }
 
     val api get() = Api(server, private, token)

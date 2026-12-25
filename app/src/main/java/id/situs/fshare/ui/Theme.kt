@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -84,6 +86,28 @@ fun Ask(title: String, onClose: () -> Unit, action: String, danger: Boolean = fa
             Button("Cancel", back = Color(0xFFEEF3FA), ink = Ink, onClick = onClose)
             Button(action, back = if (danger) Red else Blue, onClick = onAction)
         }
+    }
+}
+
+class Choice(@param:DrawableRes val icon: Int, val name: String, val danger: Boolean = false, val onClick: () -> Unit)
+
+/** A list to pick one from. */
+@Composable
+fun Choose(title: String, onClose: () -> Unit, choices: List<Choice>) = Dialog(onClose) {
+    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Label(title, style = type(17.sp, weight = FontWeight.Bold), maxLines = 3)
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            items(choices) { choice ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { onClose(); choice.onClick() }.heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 10.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                ) {
+                    Icon(choice.icon, if (choice.danger) Red else Blue)
+                    Label(choice.name, style = type(color = if (choice.danger) Red else Ink))
+                }
+            }
+        }
+        Button("Cancel", Modifier.align(Alignment.End), back = Color(0xFFEEF3FA), ink = Ink, onClick = onClose)
     }
 }
 

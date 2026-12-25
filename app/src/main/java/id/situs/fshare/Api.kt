@@ -11,14 +11,15 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
 /** What the server said about a request it refused. */
-open class Refused(message: String) : IOException(message)
+open class Refused(message: String, val status: Int = 0) : IOException(message)
 
 /** Nobody is logged in, or the session has ended. */
-class LoggedOut(message: String) : Refused(message)
+class LoggedOut(message: String) : Refused(message, 401)
 
 /** The fshare server (../fshare-web/src/main.rs). [base] is e.g. http://mf-asus.local:3004. With [private] it is about the files of the account. */
 class Api(val base: String, val private: Boolean = false, private val token: String? = null) {
@@ -32,13 +33,10 @@ class Api(val base: String, val private: Boolean = false, private val token: Str
 
     /** Gives the token of a new session. */
     suspend fun login(name: String, password: String): String = request("/api/login") { conn ->
-        conn.requestMethod = "POST"
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.outputStream.use { it.write(JSONObject().put("name", name).put("password", password).toString().toByteArray()) }
+        conn.send("POST", JSONObject().put("name", name).put("password", password))
         conn.expect(200)
         try {
-            JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).getString("token")
+            JSONObject(conn.text()).getString("token")
         } catch (e: JSONException) {
             throw IOException("not a token", e)
         }
@@ -49,19 +47,67 @@ class Api(val base: String, val private: Boolean = false, private val token: Str
         conn.expect(204)
     }
 
-    suspend fun list(): List<SharedFile> = request("$space/api/files", timeout = 4_500) { conn ->
-        conn.expect(200)
-        try {
-            parseFiles(conn.inputStream.bufferedReader().use { it.readText() })
-        } catch (e: JSONException) {
-            throw IOException("not a file list", e)
+    /** What is in a [folder] (null: at the top) or in the [trash], or what has [search] in its name. Gives [known] back when nothing changed. */
+    suspend fun items(folder: String?, search: String, trash: Boolean, known: Listed?): Listed {
+        val which = if (trash) "?trash=true" else if (search.isNotEmpty()) "?search=" + Uri.encode(search) else if (folder != null) "?folder=$folder" else ""
+        return request("$space/api/items$which", timeout = 9_000) { conn ->
+            known?.tag?.let { conn.setRequestProperty("If-None-Match", it) }
+            conn.expect(200, 304)
+            if (known != null && conn.responseCode == 304) known
+            else try {
+                parseListed(conn.text(), conn.getHeaderField("ETag"))
+            } catch (e: JSONException) {
+                throw IOException("not a file list", e)
+            }
         }
     }
 
-    suspend fun remove(id: String): Unit = request("$space/api/files/$id") { conn ->
+    /** The ids of all folders and their paths. */
+    suspend fun folders(): List<Pair<String, String>> = request("$space/api/folders") { conn ->
+        conn.expect(200)
+        val list = JSONArray(conn.text())
+        List(list.length()) { i -> list.getJSONObject(i).let { it.getString("id") to it.getString("path") } }
+    }
+
+    suspend fun newFolder(name: String, folder: String?): Unit = request("$space/api/folders") { conn ->
+        conn.send("POST", JSONObject().put("name", name).putOpt("folder", folder))
+        conn.expect(201)
+    }
+
+    suspend fun rename(id: String, name: String) = change(id, JSONObject().put("name", name))
+    suspend fun move(id: String, folder: String?) = change(id, JSONObject().put("folder", folder.orEmpty()))
+    suspend fun putBack(id: String) = change(id, JSONObject().put("trashed", false))
+
+    private suspend fun change(id: String, what: JSONObject): Unit = request("$space/api/files/$id") { conn ->
+        conn.send("PATCH", what)
+        conn.expect(200)
+    }
+
+    suspend fun trash(id: String) = delete("/api/files/$id")
+    suspend fun deleteForGood(id: String) = delete("/api/trash/$id")
+    suspend fun emptyTrash() = delete("/api/trash")
+
+    private suspend fun delete(path: String): Unit = request(space + path, timeout = 60_000) { conn ->
         conn.requestMethod = "DELETE"
-        // somebody else may have removed it already
+        // somebody else may have done it already
         if (conn.responseCode != 404) conn.expect(204)
+    }
+
+    /** Which of these contents (their SHA-256) the server has already. */
+    suspend fun known(hashes: Collection<String>): Set<String> = request("$space/api/known", timeout = 60_000) { conn ->
+        conn.send("POST", JSONObject().put("sha256", JSONArray(hashes)))
+        conn.expect(200)
+        val list = JSONArray(conn.text())
+        List(list.length()) { list.getString(it) }.toSet()
+    }
+
+    /** The small picture of a file that the server cannot read itself. */
+    suspend fun sendThumbnail(id: String, jpeg: ByteArray): Unit = request("$space/thumbnail/$id") { conn ->
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "image/jpeg")
+        conn.outputStream.use { it.write(jpeg) }
+        conn.expect(204)
     }
 
     suspend fun thumbnail(id: String): ByteArray = request("$space/thumbnail/$id", timeout = 30_000) { conn ->
@@ -82,9 +128,9 @@ class Api(val base: String, val private: Boolean = false, private val token: Str
         conn.inputStream.use { from -> to.outputStream().use { from.copyTo(it) } }
     }
 
-    /** [size] is -1 when it is not known. [onProgress] gets the bytes sent so far, on another thread. */
-    suspend fun upload(name: String, size: Long, content: InputStream, onProgress: (Long) -> Unit): SharedFile =
-        request("$space/api/files?name=" + Uri.encode(name), timeout = 60_000) { conn ->
+    /** [size] is -1 when it is not known. [to] says where it goes: folder, path, at and sha256, as the server knows them. [onProgress] gets the bytes sent so far, on another thread. */
+    suspend fun upload(name: String, size: Long, content: InputStream, to: Map<String, String> = emptyMap(), onProgress: (Long) -> Unit = {}): SharedFile =
+        request("$space/api/files?" + (to + ("name" to name)).entries.joinToString("&") { "${it.key}=${Uri.encode(it.value)}" }, timeout = 60_000) { conn ->
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/octet-stream")
@@ -107,14 +153,23 @@ class Api(val base: String, val private: Boolean = false, private val token: Str
                 throw e
             }
             conn.expect(201)
-            parseFile(JSONObject(conn.inputStream.bufferedReader().use { it.readText() }))
+            parseFile(JSONObject(conn.text()))
         }
+
+    private fun HttpURLConnection.send(method: String, json: JSONObject) {
+        requestMethod = method
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json")
+        outputStream.use { it.write(json.toString().toByteArray()) }
+    }
+
+    private fun HttpURLConnection.text() = inputStream.bufferedReader().use { it.readText() }
 
     private fun HttpURLConnection.expect(vararg codes: Int) {
         if (responseCode in codes) return
         val text = errorStream?.bufferedReader()?.use { it.readText() }?.trim()
         val message = if (text.isNullOrEmpty() || text.length > 200) "The server answered $responseCode" else text
-        throw if (responseCode == 401) LoggedOut(message) else Refused(message)
+        throw if (responseCode == 401) LoggedOut(message) else Refused(message, responseCode)
     }
 
     /** Cancelling the coroutine closes the connection, which ends a read or a write that is waiting. */

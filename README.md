@@ -1,19 +1,23 @@
 # fshare for Android
 
 The native Android app of [fshare](https://github.com/hifebriansyah/fshare-web) (project `../fshare-web`): share files between devices on the home network.
-Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later. The server needs no change for it.
+Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later.
 
 ## What it does
 
 - **Shared** and **My files**: the shared files need no login. My files are only for your account, which is made on the server (see the README of the website).
   Files go to the one that is open, also what other apps share.
-- The same history as the web page: the newest file at the bottom, grouped by day, this phone's own files on the right. Search by name. The list
+- The same history as the web page: the newest file at the bottom, grouped by day, this phone's own files on the right. Search by name, in all folders. The list
   refreshes every 5 seconds while the app is open.
 - **Send**: choose files in the app, or use Share in any other app. Shared text is sent as a text file. Uploads go one at a time, show their progress,
   can be cancelled, and go on when the app is left.
 - **Look**: pictures (pinch or tap twice to zoom), video, audio, PDF and text (the first 256 KB).
 - **Download** saves to the phone's Downloads folder, also after the app is closed.
-- **Remove** asks first: it removes the file for everyone.
+- **Folders**: make, rename and remove them, and move files into them. A folder itself cannot be moved.
+- **Trash**: what you remove can be put back for 30 days.
+- **Photo sync** copies every photo, video and voice recording on the phone to My files, by month (`Photos/2026-12`, `Recordings/2026-12`): the old
+  ones and each new one. Only on Wi-Fi, also when the app is closed. What the server has already is not sent again. Recordings of phone calls are
+  left out. It is a copy, one way: nothing is ever deleted, not on the phone and not on the server.
 
 ## Server address
 
@@ -48,6 +52,7 @@ cd ../fshare-web && cargo build && HOME=/tmp/fshare-test ./target/debug/fshare
 | `Files.kt` | A shared file, the history by day, names, sizes and addresses |
 | `Api.kt` | The server's API |
 | `Uploads.kt` | The queue, and the service that keeps it going |
+| `Sync.kt` | Photo sync: what is new, and the jobs that send it |
 | `FshareViewModel.kt` | The list, what other apps share, downloads |
 | `Settings.kt` | The server's address, the login, and which files this phone sent |
 | `ui/App.kt`, `ui/Viewer.kt` | The history and the login, and a file over the whole screen |

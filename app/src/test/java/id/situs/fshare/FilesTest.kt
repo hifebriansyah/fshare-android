@@ -13,10 +13,14 @@ class FilesTest {
     private fun file(id: String, at: String, name: String = "$id.txt") = SharedFile(id, name, 1, Instant.parse(at), null)
 
     @Test fun `reads the server's list`() {
-        val files = parseFiles(
-            """[{"id":"a","name":"x.mp4","size":42770684,"addedAt":"2026-12-23T06:57:38.254863989Z","previewType":"video/mp4"},
-                {"id":"b","name":"y.mov","size":0,"addedAt":"2026-12-23T06:56:55Z"},{"id":"c","name":"z","size":1,"addedAt":"2026-12-23T06:56:55Z","previewType":"application/pdf"}]""",
+        val listed = parseListed(
+            """{"path":[{"id":"f","name":"Photos","size":0,"addedAt":"2026-12-23T06:57:38Z","isFolder":true}],"folders":[],"files":[{"id":"a","name":"x.mp4","size":42770684,"addedAt":"2026-12-23T06:57:38.254863989Z","previewType":"video/mp4"},
+                {"id":"b","name":"y.mov","size":0,"addedAt":"2026-12-23T06:56:55Z"},{"id":"c","name":"z","size":1,"addedAt":"2026-12-23T06:56:55Z","previewType":"application/pdf","folder":"f","trashedAt":"2026-12-24T06:56:55Z"}]}""",
         )
+        val files = listed.files
+        assertTrue(listed.path.single().isFolder)
+        assertEquals(listOf(null, null, "f"), files.map { it.folder })
+        assertEquals(listOf(false, false, true), files.map { it.inTrash })
         assertEquals(listOf(Kind.VIDEO, Kind.OTHER, Kind.PDF), files.map { it.kind })
         assertEquals(42770684L, files[0].size)
         assertNull(files[1].previewType)
@@ -27,6 +31,11 @@ class FilesTest {
         val rows = timeline(files, "", LocalDate.of(2026, 12, 25), ZoneId.of("Asia/Jakarta"), Locale.ENGLISH) // 01:00 on the 25th, 23:00 on the 24th
         assertEquals(listOf("a", "Today", "b", "Yesterday", "c", "Dec 20, 2026"), rows.map { if (it is Row.Item) it.file.id else (it as Row.Day).label })
         assertEquals(listOf("b", "Yesterday"), timeline(files, " B.TX ", LocalDate.of(2026, 12, 25), ZoneId.of("Asia/Jakarta"), Locale.ENGLISH).map { if (it is Row.Item) it.file.id else (it as Row.Day).label })
+    }
+
+    @Test fun `voice recordings are known by their folder`() {
+        for (path in listOf("/storage/emulated/0/Recordings/Voice Recorder/a.mp3", "/storage/emulated/0/MIUI/sound_recorder/a.mp3", "/storage/emulated/0/Recordings/a.m4a")) assertTrue(path, isVoiceRecording(path))
+        for (path in listOf("/storage/emulated/0/Music/recordings.mp3", "/storage/emulated/0/Recordings/Call/a.mp3", "/storage/emulated/0/MIUI/sound_recorder/call_rec/a.mp3")) assertTrue(path, !isVoiceRecording(path))
     }
 
     @Test fun `sizes and lengths`() {
