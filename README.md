@@ -15,6 +15,9 @@ Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later.
 - **Download** saves to the phone's Downloads folder, also after the app is closed.
 - **Folders**: make, rename and remove them, and move files into them. A folder itself cannot be moved.
 - **Trash**: what you remove can be put back for 30 days.
+- **Recordings**: what is said is shown as text under the player. The server writes it down the first time, which takes about four times as long as
+  the recording, and keeps it.
+- **People** in My files: the faces that the server found in the photos. Tap somebody to see their photos and to give them a name.
 - **Photo sync** copies every photo, video and voice recording on the phone to My files, by month (`Photos/2026-12`, `Recordings/2026-12`): the old
   ones and each new one. Only on Wi-Fi, also when the app is closed. What the server has already is not sent again. Recordings of phone calls are
   left out. It is a copy, one way: nothing is ever deleted, not on the phone and not on the server.

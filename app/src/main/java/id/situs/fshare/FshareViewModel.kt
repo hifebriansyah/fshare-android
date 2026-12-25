@@ -21,8 +21,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** What is shown: a folder (null: the top) or the trash. */
-data class Place(val folder: String? = null, val trash: Boolean = false)
+/** What is shown: a folder (null: the top), the trash, or the photos of one person. */
+data class Place(val folder: String? = null, val trash: Boolean = false, val person: String? = null)
 
 class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
     private val settings = (app as FshareApp).settings
@@ -82,10 +82,10 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
         if (loggedOut) return
         val api = api
         val place = place
-        val search = if (place.trash) "" else query.trim()
-        fun old() = api !== this.api || place != this.place || !place.trash && search != query.trim()
+        val search = if (place.trash || place.person != null) "" else query.trim()
+        fun old() = api !== this.api || place != this.place || !place.trash && place.person == null && search != query.trim()
         try {
-            val new = api.items(place.folder, search, place.trash, listed.takeIf { search == listedFor })
+            val new = api.items(place, search, listed.takeIf { search == listedFor })
             if (old()) return
             if (new != listed) listed = new
             listedFor = search
@@ -97,7 +97,7 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
             restart()
         } catch (e: IOException) {
             if (old()) return
-            if (e is Refused && e.status == 404 && place.folder != null) return go(Place()) // somebody removed it
+            if (e is Refused && e.status == 404 && (place.folder != null || place.person != null)) return go(Place()) // somebody removed it
             online = false
             failed = true
         }
@@ -212,6 +212,19 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
     } catch (_: IOException) {
         toast("Could not reach the server. Try again.")
         null
+    }
+
+    /** Null when the server could not be asked. */
+    suspend fun people(): List<Person>? = try {
+        api.people()
+    } catch (_: IOException) {
+        toast("Could not reach the server. Try again.")
+        null
+    }
+
+    fun namePerson(id: String, name: String) = change {
+        val now = namePerson(id, name)
+        if (now != id && place.person == id) go(Place(person = now)) // the name was taken, so the two became one
     }
 
     private fun change(what: suspend Api.() -> Unit) {

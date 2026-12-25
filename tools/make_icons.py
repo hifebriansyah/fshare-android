@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LUCIDE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent / "guru-web/node_modules/lucide-react"
 PLANE = "M3,10L21,3l-5,18l-5,-7l-8,-4ZM11,14L21,3"
 OUT = ROOT / "app/src/main/res/drawable"
-ICONS = ["search", "x", "plus", "paperclip", "download", "trash-2", "play", "arrow-down", "image", "video", "music", "file-text", "server", "ellipsis", "folder", "folder-plus", "pencil"]
+ICONS = ["search", "x", "plus", "paperclip", "download", "trash-2", "users", "play", "arrow-down", "image", "video", "music", "file-text", "server", "ellipsis", "folder", "folder-plus", "pencil"]
 HEAD = '<?xml version="1.0" encoding="utf-8"?>\n<!-- Made by tools/make_icons.py: do not edit. -->\n'
 OPEN = '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    '
 

@@ -36,6 +36,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -66,6 +69,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -86,6 +90,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -93,8 +98,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import id.situs.fshare.Api
 import id.situs.fshare.FshareViewModel
 import id.situs.fshare.Kind
-import id.situs.fshare.R
+import id.situs.fshare.Person
 import id.situs.fshare.Place
+import id.situs.fshare.R
 import id.situs.fshare.Row as HistoryRow
 import id.situs.fshare.SharedFile
 import id.situs.fshare.Sync
@@ -128,7 +134,7 @@ fun App(model: FshareViewModel) {
             Header(model, { address = true }) { acting = it }
             if (model.api.private && !model.loggedOut && model.place == Place() && model.query.isBlank()) SyncBar(model)
             if (model.loggedOut) Login(model, Modifier.weight(1f)) else History(model, Modifier.weight(1f), download, { acting = Acting.Menu(it) }) { address = true }
-            if (!model.loggedOut && !model.place.trash) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+            if (!model.loggedOut && !model.place.trash && model.place.person == null) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                 Row(
                     Modifier.widthIn(max = 820.dp).fillMaxWidth().shadow(4.dp, CircleShape).background(Color.White).clickable(role = Role.Button) { picker.launch(arrayOf("*/*")) }.padding(start = 18.dp, top = 7.dp, end = 7.dp, bottom = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -201,7 +207,7 @@ private fun Header(model: FshareViewModel, onAddress: () -> Unit, onAct: (Acting
             Spacer(Modifier.weight(1f))
             if (model.api.private && !model.loggedOut) Button("Log out", back = Color.Transparent, ink = Muted, onClick = model::logout)
         }
-        if (!model.loggedOut) Places(model, onAct)
+        if (!model.loggedOut) Places(model, rememberCoroutineScope(), onAct)
     }
 }
 
@@ -211,6 +217,8 @@ private sealed interface Acting {
     data class Rename(val item: SharedFile) : Acting
     data class Move(val item: SharedFile, val folders: List<Pair<String, String>>) : Acting
     data class Delete(val item: SharedFile) : Acting
+    data class People(val people: List<Person>) : Acting
+    data class NamePerson(val id: String, val name: String) : Acting
     data object NewFolder : Acting
     data object EmptyTrash : Acting
 }
@@ -234,6 +242,8 @@ private fun Actions(model: FshareViewModel, now: Acting, scope: CoroutineScope, 
         is Acting.Move -> Choose("Move to", close, listOf(Choice(R.drawable.ic_folder, if (model.api.private) "My files" else "Shared") { model.move(now.item, null) }) +
             now.folders.map { (id, path) -> Choice(R.drawable.ic_folder, path) { model.move(now.item, id) } })
         is Acting.Rename -> NameDialog("Rename", now.item.name, close) { if (it != now.item.name) model.rename(now.item, it) }
+        is Acting.People -> PeopleDialog(model, now.people, close)
+        is Acting.NamePerson -> NameDialog("Who is this?", now.name, close) { if (it != now.name) model.namePerson(now.id, it) }
         Acting.NewFolder -> NameDialog("New folder", "", close, model::newFolder)
         is Acting.Delete -> Ask("Delete for good?", close, "Delete", danger = true, onAction = { close(); model.deleteForGood(now.item) }) {
             Label("${now.item.name} is deleted${if (now.item.isFolder) " with everything in it" else ""}. This cannot be undone.")
@@ -264,9 +274,34 @@ private fun NameDialog(title: String, name: String, onClose: () -> Unit, onSave:
     }
 }
 
+/** Everybody the server found in the photos, to choose whose photos to see. */
+@Composable
+private fun PeopleDialog(model: FshareViewModel, people: List<Person>, onClose: () -> Unit) = Dialog(onClose) {
+    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Label("People", style = type(17.sp, weight = FontWeight.Bold))
+        if (people.isEmpty()) Label("Nobody yet. The server looks for faces in new photos, and shows who is in at least 3 of them.")
+        LazyVerticalGrid(GridCells.Adaptive(88.dp), Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(people, key = { it.id }) { person ->
+                val face by produceState<ImageBitmap?>(null, person.face) { value = Pictures.loadFace(model.api, person) }
+                Column(
+                    Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { onClose(); model.go(Place(person = person.id)) }.padding(vertical = 6.dp, horizontal = 2.dp),
+                    Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.size(72.dp).clip(CircleShape).background(Color(0xFFE1EAF5))) { face?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+                    Label(person.name.ifEmpty { "Who is this?" }, style = type(13.sp, weight = FontWeight.SemiBold), maxLines = 1)
+                    Label("${person.count} ${if (person.count == 1) "photo" else "photos"}", style = type(12.sp, Muted), maxLines = 1)
+                }
+            }
+        }
+        Button("Cancel", Modifier.align(Alignment.End), back = Color(0xFFEEF3FA), ink = Ink, onClick = onClose)
+    }
+}
+
 /** The way back to the top, and the folders in here. */
 @Composable
-private fun Places(model: FshareViewModel, onAct: (Acting) -> Unit) {
+private fun Places(model: FshareViewModel, scope: CoroutineScope, onAct: (Acting) -> Unit) {
+    val person = model.place.person
+    val showPeople: () -> Unit = { scope.launch { model.people()?.let { onAct(Acting.People(it)) } } }
     val path = model.listed?.path.orEmpty()
     val trash = model.place.trash
     val searching = model.query.isNotBlank()
@@ -274,7 +309,24 @@ private fun Places(model: FshareViewModel, onAct: (Acting) -> Unit) {
         Modifier.widthIn(max = 844.dp).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (trash || path.isNotEmpty()) {
+        if (person != null) {
+            item { Button("All files", back = Color.Transparent, ink = Muted) { model.go(Place()) } }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label("/", style = type(color = Muted))
+                    Button("People", back = Color.Transparent, ink = Muted, onClick = showPeople)
+                }
+            }
+            path.firstOrNull()?.let {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Label("/", style = type(color = Muted))
+                        Label(it.name.ifEmpty { "Who is this?" }, Modifier.padding(horizontal = 10.dp), type(14.sp, weight = FontWeight.Bold), maxLines = 1)
+                        IconButton(R.drawable.ic_pencil, "Say who this is", icons = 18.dp) { onAct(Acting.NamePerson(person, it.name)) }
+                    }
+                }
+            }
+        } else if (trash || path.isNotEmpty()) {
             item { Button("All files", back = Color.Transparent, ink = Muted) { model.go(Place()) } }
             for (step in path.dropLast(1)) item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -295,8 +347,9 @@ private fun Places(model: FshareViewModel, onAct: (Acting) -> Unit) {
         }
         if (trash) {
             if (model.listed?.let { it.files.isNotEmpty() || it.folders.isNotEmpty() } == true) item { Button("Empty trash", icon = R.drawable.ic_trash_2, back = Color.Transparent, ink = Muted) { onAct(Acting.EmptyTrash) } }
-        } else if (!searching) {
+        } else if (!searching && person == null) {
             item { Button("New folder", icon = R.drawable.ic_folder_plus, back = Color.Transparent, ink = Muted) { onAct(Acting.NewFolder) } }
+            if (model.api.private && model.place == Place()) item { Button("People", icon = R.drawable.ic_users, back = Color.Transparent, ink = Muted, onClick = showPeople) }
             if (path.isEmpty() && model.place == Place()) item { Button("Trash", icon = R.drawable.ic_trash_2, back = Color.Transparent, ink = Muted) { model.go(Place(trash = true)) } }
         }
     }
@@ -407,7 +460,7 @@ private fun History(model: FshareViewModel, modifier: Modifier, onDownload: (Sha
     val today = LocalDate.now() // the list is asked for every five seconds, but this is only read when something changed
     val files = model.files
     val rows = remember(files, model.query, today, locale) { timeline(files.orEmpty(), model.query, today, ZoneId.systemDefault(), locale) }
-    val uploads = model.uploads.list.filter { it.api.private == model.api.private && !model.place.trash && it.folder == model.place.folder }
+    val uploads = model.uploads.list.filter { it.api.private == model.api.private && !model.place.trash && model.place.person == null && it.folder == model.place.folder }
 
     val latest by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 150 } }
     // whoever is at the end stays there when something is added; only a scroll by hand changes that
@@ -519,8 +572,8 @@ private fun Empty(model: FshareViewModel, onAddress: () -> Unit) {
     if (trash && model.listed?.folders?.isNotEmpty() == true) return
     Column(Modifier.fillMaxSize().padding(30.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Box(Modifier.size(62.dp).background(Color.White, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) { Icon(if (lost) R.drawable.ic_server else R.drawable.logo, Blue, 30.dp) }
-        Label(if (lost) "Can't reach the server" else if (searching) "No matching files" else if (trash) "The trash is empty" else if (folder) "No files in this folder" else "No files yet", Modifier.padding(top = 14.dp, bottom = 4.dp), type(18.sp, Color(0xFF223D62), FontWeight.Bold))
-        val text = if (lost) "Nothing answers at ${model.api.base.substringAfter("://")}. The phone has to be on the same network." else if (searching) "Try a different file name." else if (trash) "What you remove stays here for 30 days." else if (folder) "Files you send now go in here." else if (model.api.private) "Files you send here are only for you." else "Send a file to start your history."
+        Label(if (lost) "Can't reach the server" else if (searching) "No matching files" else if (trash) "The trash is empty" else if (model.place.person != null) "No photos" else if (folder) "No files in this folder" else "No files yet", Modifier.padding(top = 14.dp, bottom = 4.dp), type(18.sp, Color(0xFF223D62), FontWeight.Bold))
+        val text = if (lost) "Nothing answers at ${model.api.base.substringAfter("://")}. The phone has to be on the same network." else if (searching) "Try a different file name." else if (trash) "What you remove stays here for 30 days." else if (model.place.person != null) "The photos of this person are gone." else if (folder) "Files you send now go in here." else if (model.api.private) "Files you send here are only for you." else "Send a file to start your history."
         Label(text, Modifier.widthIn(max = 320.dp), type(color = Color(0xFF4C6588)).copy(textAlign = TextAlign.Center))
         if (lost) Button("Change address", Modifier.padding(top = 16.dp), onClick = onAddress)
     }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +74,7 @@ import androidx.media3.ui.PlayerView
 import id.situs.fshare.Api
 import id.situs.fshare.Kind
 import id.situs.fshare.R
+import id.situs.fshare.Refused
 import id.situs.fshare.SharedFile
 import id.situs.fshare.sizeLabel
 import java.io.Closeable
@@ -81,6 +84,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -107,9 +111,44 @@ fun Viewer(api: Api, file: SharedFile, onDownload: () -> Unit, onClose: () -> Un
                 file.kind == Kind.TEXT -> TextPreview(api, file)
                 file.kind == Kind.IMAGE -> PicturePreview(api, file)
                 file.kind == Kind.PDF -> PdfPreview(api, file)
-                file.kind == Kind.VIDEO || file.kind == Kind.AUDIO -> MediaPreview(api, file)
+                file.kind == Kind.VIDEO -> MediaPreview(api, file)
+                file.kind == Kind.AUDIO -> Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxWidth().height(180.dp)) { MediaPreview(api, file) }
+                    Transcript(api, file, Modifier.weight(1f))
+                }
                 else -> Note("There is no preview for this kind of file. Download it to open it on this phone.")
             }
+        }
+    }
+}
+
+/** What is said in a recording. The server writes it down once and keeps it; until then the beginning is shown. */
+@Composable
+private fun Transcript(api: Api, file: SharedFile, modifier: Modifier) {
+    var text by remember { mutableStateOf("") }
+    var state by remember { mutableStateOf("Looking for the text…") }
+    LaunchedEffect(file.id) {
+        while (true) {
+            try {
+                val (words, done) = api.transcript(file.id)
+                text = words
+                state = if (!done) "Writing down what is said. The first time this takes about four times as long as the recording."
+                else if (words.isEmpty()) "Nobody says anything in this recording." else "What is said"
+                if (done) break
+                delay(4_000)
+            } catch (e: Refused) {
+                state = e.message.orEmpty()
+                break
+            } catch (_: IOException) {
+                state = "Could not reach the server. Trying again…"
+                delay(8_000)
+            }
+        }
+    }
+    SelectionContainer(modifier) {
+        LazyColumn(Modifier.fillMaxSize().background(Color.White), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Label(state, style = type(13.sp, Muted)) }
+            items(text.lines().filter { it.isNotBlank() }) { Label(it) }
         }
     }
 }

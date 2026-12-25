@@ -47,9 +47,10 @@ class Api(val base: String, val private: Boolean = false, private val token: Str
         conn.expect(204)
     }
 
-    /** What is in a [folder] (null: at the top) or in the [trash], or what has [search] in its name. Gives [known] back when nothing changed. */
-    suspend fun items(folder: String?, search: String, trash: Boolean, known: Listed?): Listed {
-        val which = if (trash) "?trash=true" else if (search.isNotEmpty()) "?search=" + Uri.encode(search) else if (folder != null) "?folder=$folder" else ""
+    /** What is in a [place], or what has [search] in its name. Gives [known] back when nothing changed. */
+    suspend fun items(place: Place, search: String, known: Listed?): Listed {
+        val folder = place.folder
+        val which = if (place.trash) "?trash=true" else if (place.person != null) "?person=${place.person}" else if (search.isNotEmpty()) "?search=" + Uri.encode(search) else if (folder != null) "?folder=$folder" else ""
         return request("$space/api/items$which", timeout = 9_000) { conn ->
             known?.tag?.let { conn.setRequestProperty("If-None-Match", it) }
             conn.expect(200, 304)
@@ -91,6 +92,30 @@ class Api(val base: String, val private: Boolean = false, private val token: Str
         conn.requestMethod = "DELETE"
         // somebody else may have done it already
         if (conn.responseCode != 404) conn.expect(204)
+    }
+
+    /** Who was found in the photos, those with a name first. */
+    suspend fun people(): List<Person> = request("$space/api/people") { conn ->
+        conn.expect(200)
+        parsePeople(conn.text())
+    }
+
+    /** Gives the id of the person: another one when the name was taken, because then the two became one. */
+    suspend fun namePerson(id: String, name: String): String = request("$space/api/people/$id") { conn ->
+        conn.send("PATCH", JSONObject().put("name", name))
+        conn.expect(200)
+        JSONObject(conn.text()).getString("id")
+    }
+
+    suspend fun face(person: Person): ByteArray = request(space + person.face) { conn ->
+        conn.expect(200)
+        conn.inputStream.use { it.readBytes() }
+    }
+
+    /** What is said in a recording, and whether that is all of it. The first time the server starts to write it down. */
+    suspend fun transcript(id: String): Pair<String, Boolean> = request("$space/transcript/$id") { conn ->
+        conn.expect(200)
+        JSONObject(conn.text()).let { it.getString("text") to it.getBoolean("done") }
     }
 
     /** Which of these contents (their SHA-256) the server has already. */

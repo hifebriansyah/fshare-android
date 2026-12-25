@@ -63,4 +63,10 @@ class FilesTest {
         assertEquals("mf-asus", serverName(DEFAULT_SERVER))
         assertEquals("192.168.1.5", serverName("http://192.168.1.5:3004"))
     }
+
+    @Test
+    fun peopleComeWithTheirFace() {
+        val people = parsePeople("""[{"id":"a","name":"Ani","count":4,"face":"/face/f/0"},{"id":"b","name":"","count":3,"face":"/face/g/1"}]""")
+        assertEquals(listOf(Person("a", "Ani", 4, "/face/f/0"), Person("b", "", 3, "/face/g/1")), people)
+    }
 }

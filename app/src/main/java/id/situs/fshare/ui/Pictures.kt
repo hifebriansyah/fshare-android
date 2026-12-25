@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import id.situs.fshare.Api
+import id.situs.fshare.Person
 import id.situs.fshare.SharedFile
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,13 @@ object Pictures {
     suspend fun loadThumbnail(api: Api, file: SharedFile): ImageBitmap? = thumbnail(file) ?: try {
         val bytes = api.thumbnail(file.id)
         withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }?.asImageBitmap()?.also { thumbnails.put(file.id, it) }
+    } catch (_: IOException) {
+        null
+    }
+
+    suspend fun loadFace(api: Api, person: Person): ImageBitmap? = thumbnails[person.face] ?: try {
+        val bytes = api.face(person)
+        withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }?.asImageBitmap()?.also { thumbnails.put(person.face, it) }
     } catch (_: IOException) {
         null
     }

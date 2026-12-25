@@ -1,5 +1,6 @@
 package id.situs.fshare
 
+import java.io.IOException
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -8,6 +9,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 enum class Kind { IMAGE, VIDEO, AUDIO, PDF, TEXT, OTHER }
@@ -116,4 +118,14 @@ fun serverAddress(text: String): String? {
 fun serverName(address: String): String {
     val host = address.substringAfter("://").replace(Regex(":[0-9]+$"), "")
     return if (host.any { it.isLetter() } && !host.startsWith("[")) host.substringBefore('.') else host
+}
+
+/** Somebody in the photos. [face] is the address of a picture of them. */
+data class Person(val id: String, val name: String, val count: Int, val face: String)
+
+fun parsePeople(json: String): List<Person> = try {
+    val list = JSONArray(json)
+    List(list.length()) { i -> list.getJSONObject(i).let { Person(it.getString("id"), it.getString("name"), it.getInt("count"), it.getString("face")) } }
+} catch (e: JSONException) {
+    throw IOException("not a list of people", e)
 }
