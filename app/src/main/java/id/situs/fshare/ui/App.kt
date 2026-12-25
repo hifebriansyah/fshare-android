@@ -275,7 +275,8 @@ private fun bubbleShape(own: Boolean) = if (own) RoundedCornerShape(19.dp, 19.dp
 private fun FileBubble(api: Api, file: SharedFile, own: Boolean, modifier: Modifier, onOpen: () -> Unit, onDownload: () -> Unit) {
     val shape = bubbleShape(own)
     Column(modifier.fillMaxWidth().shadow(1.dp, shape).background(if (own) Own else Color.White).clickable(onClickLabel = "View", onClick = onOpen).padding(5.dp)) {
-        val photo by produceState(Pictures.thumbnail(file), file.id) { if (value == null && file.hasThumbnail && file.size > 0) value = Pictures.loadThumbnail(api, file) }
+        // the answer to an upload does not say yet what kind of file it is, so this starts again when that is known
+        val photo by produceState(Pictures.thumbnail(file), file.id, file.hasThumbnail) { if (value == null && file.hasThumbnail && file.size > 0) value = Pictures.loadThumbnail(api, file) }
         photo?.let { Image(it, null, Modifier.fillMaxWidth().aspectRatio(1.42f).clip(RoundedCornerShape(15.dp)), BiasAlignment(0f, -.2f), ContentScale.Crop) }
         if (file.kind == Kind.VIDEO && file.size > 0) VideoFrame(api, file)
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 7.dp, top = 6.dp, end = 4.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
