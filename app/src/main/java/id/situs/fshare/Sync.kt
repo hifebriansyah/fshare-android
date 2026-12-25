@@ -188,7 +188,7 @@ class Sync(private val app: Application, private val settings: Settings) {
             app.contentResolver.query(collection, columns, null, null, null)?.use { row ->
                 while (row.moveToNext()) {
                     val path = row.getString(4).orEmpty()
-                    if (folder == "Recordings" && !isVoiceRecording(path)) continue
+                    if (!(if (folder == "Photos") isOwnPhoto(path) else isVoiceRecording(path))) continue
                     val id = row.getLong(0)
                     val size = row.getLong(2)
                     val modified = row.getLong(3)

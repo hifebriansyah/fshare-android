@@ -379,7 +379,7 @@ private fun SyncBar(model: FshareViewModel) {
         if (sync.on) Button("Turn off", back = Color(0xFFEEF3FA), ink = Ink) { sync.turn(false) } else Button("Turn on") { asking = true }
     }
     if (asking) Ask("Turn on photo sync?", { asking = false }, "Turn on", onAction = { asking = false; if (Sync.mayRead(context)) sync.turn(true) else permissions.launch(Sync.PERMISSIONS) }) {
-        Label("All photos, videos and voice recordings on this phone are copied to My files, the old ones and every new one. Only on Wi-Fi.")
+        Label("Photos and videos from the camera, screenshots and voice recordings are copied to My files, the old ones and every new one. Only on Wi-Fi.")
         Label("Nothing is ever deleted: not on this phone, and not on the server when you delete it here.", style = type(14.sp, Muted))
     }
 }

@@ -45,6 +45,12 @@ data class Listed(val path: List<SharedFile>, val folders: List<SharedFile>, val
 
 fun parseListed(json: String, tag: String? = null): Listed = JSONObject(json).let { Listed(parseFiles(it.getJSONArray("path")), parseFiles(it.getJSONArray("folders")), parseFiles(it.getJSONArray("files")), tag) }
 
+/** Whether a photo or video was taken with the camera or is a screenshot, from where it is kept. Everything else came from another app. */
+fun isOwnPhoto(path: String): Boolean {
+    val folders = path.lowercase(Locale.ROOT).split('/').dropLast(1)
+    return "screenshots" in folders || folders.zipWithNext().any { it == "dcim" to "camera" }
+}
+
 /** Whether a sound is of a voice recorder, from where it is kept. Recorded phone calls are left out: the other person did not agree. */
 fun isVoiceRecording(path: String): Boolean {
     val folders = path.lowercase(Locale.ROOT).split('/').dropLast(1)

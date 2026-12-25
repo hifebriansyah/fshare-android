@@ -38,6 +38,12 @@ class FilesTest {
         for (path in listOf("/storage/emulated/0/Music/recordings.mp3", "/storage/emulated/0/Recordings/Call/a.mp3", "/storage/emulated/0/MIUI/sound_recorder/call_rec/a.mp3")) assertTrue(path, !isVoiceRecording(path))
     }
 
+    @Test fun `only the camera and screenshots are synced`() {
+        val root = "/storage/emulated/0"
+        for (path in listOf("$root/DCIM/Camera/a.jpg", "$root/DCIM/Screenshots/a.jpg", "$root/Pictures/Screenshots/a.png", "/storage/1234-5678/DCIM/Camera/a.mp4")) assertTrue(path, isOwnPhoto(path))
+        for (path in listOf("$root/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/a.jpg", "$root/DCIM/Facebook/a.jpg", "$root/Pictures/Instagram/a.jpg", "$root/Download/camera.jpg", "$root/DCIM/ScreenRecorder/a.mp4")) assertTrue(path, !isOwnPhoto(path))
+    }
+
     @Test fun `sizes and lengths`() {
         assertEquals(listOf("0 B", "1,023 B", "1 KB", "40.8 MB", "2,048 TB"), listOf(0, 1023, 1024, 42770684, 2048L shl 40).map { sizeLabel(it.toLong(), Locale.ENGLISH) })
         assertEquals(listOf("0:05", "12:05", "1:00:00"), listOf(5_900L, 725_000, 3_600_000).map(::durationLabel))
