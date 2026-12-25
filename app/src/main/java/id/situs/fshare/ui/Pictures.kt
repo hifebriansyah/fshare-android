@@ -41,7 +41,7 @@ object Pictures {
         posters[file.id] ?: withContext(Dispatchers.IO) {
             val reader = MediaMetadataRetriever()
             try {
-                reader.setDataSource(api.previewUrl(file.id), emptyMap())
+                reader.setDataSource(api.previewUrl(file.id), api.headers)
                 val millis = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
                 val frame = if (Build.VERSION.SDK_INT >= 27) reader.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720) else reader.frameAtTime
                 Poster(frame?.asImageBitmap(), millis)

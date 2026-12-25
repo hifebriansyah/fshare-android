@@ -15,14 +15,41 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** What the server said about a request it refused. */
-class Refused(message: String) : IOException(message)
+open class Refused(message: String) : IOException(message)
 
-/** The fshare server (../fshare-web/src/main.rs). [base] is e.g. http://mf-asus.local:3004. */
-class Api(val base: String) {
-    fun fileUrl(id: String) = "$base/files/$id"
-    fun previewUrl(id: String) = "$base/preview/$id"
+/** Nobody is logged in, or the session has ended. */
+class LoggedOut(message: String) : Refused(message)
 
-    suspend fun list(): List<SharedFile> = request("/api/files", timeout = 4_500) { conn ->
+/** The fshare server (../fshare-web/src/main.rs). [base] is e.g. http://mf-asus.local:3004. With [private] it is about the files of the account. */
+class Api(val base: String, val private: Boolean = false, private val token: String? = null) {
+    private val space = if (private) "/me" else ""
+
+    /** What Android's downloader and players have to send along. */
+    val headers: Map<String, String> = if (private && token != null) mapOf("Authorization" to "Bearer $token") else emptyMap()
+
+    fun fileUrl(id: String) = "$base$space/files/$id"
+    fun previewUrl(id: String) = "$base$space/preview/$id"
+
+    /** Gives the token of a new session. */
+    suspend fun login(name: String, password: String): String = request("/api/login") { conn ->
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write(JSONObject().put("name", name).put("password", password).toString().toByteArray()) }
+        conn.expect(200)
+        try {
+            JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).getString("token")
+        } catch (e: JSONException) {
+            throw IOException("not a token", e)
+        }
+    }
+
+    suspend fun logout(): Unit = request("/api/logout") { conn ->
+        conn.requestMethod = "POST"
+        conn.expect(204)
+    }
+
+    suspend fun list(): List<SharedFile> = request("$space/api/files", timeout = 4_500) { conn ->
         conn.expect(200)
         try {
             parseFiles(conn.inputStream.bufferedReader().use { it.readText() })
@@ -31,25 +58,25 @@ class Api(val base: String) {
         }
     }
 
-    suspend fun remove(id: String): Unit = request("/api/files/$id") { conn ->
+    suspend fun remove(id: String): Unit = request("$space/api/files/$id") { conn ->
         conn.requestMethod = "DELETE"
         // somebody else may have removed it already
         if (conn.responseCode != 404) conn.expect(204)
     }
 
-    suspend fun thumbnail(id: String): ByteArray = request("/thumbnail/$id", timeout = 30_000) { conn ->
+    suspend fun thumbnail(id: String): ByteArray = request("$space/thumbnail/$id", timeout = 30_000) { conn ->
         conn.expect(200)
         conn.inputStream.use { it.readBytes() }
     }
 
     /** The start of a text file. */
-    suspend fun text(id: String, max: Int): String = request("/preview/$id") { conn ->
+    suspend fun text(id: String, max: Int): String = request("$space/preview/$id") { conn ->
         conn.setRequestProperty("Range", "bytes=0-${max - 1}")
         conn.expect(200, 206)
         String(conn.inputStream.use { it.readBytes() })
     }
 
-    suspend fun save(id: String, to: File): Unit = request("/preview/$id") { conn ->
+    suspend fun save(id: String, to: File): Unit = request("$space/preview/$id") { conn ->
         conn.expect(200)
         to.parentFile?.mkdirs()
         conn.inputStream.use { from -> to.outputStream().use { from.copyTo(it) } }
@@ -57,7 +84,7 @@ class Api(val base: String) {
 
     /** [size] is -1 when it is not known. [onProgress] gets the bytes sent so far, on another thread. */
     suspend fun upload(name: String, size: Long, content: InputStream, onProgress: (Long) -> Unit): SharedFile =
-        request("/api/files?name=" + Uri.encode(name), timeout = 60_000) { conn ->
+        request("$space/api/files?name=" + Uri.encode(name), timeout = 60_000) { conn ->
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/octet-stream")
@@ -86,7 +113,8 @@ class Api(val base: String) {
     private fun HttpURLConnection.expect(vararg codes: Int) {
         if (responseCode in codes) return
         val text = errorStream?.bufferedReader()?.use { it.readText() }?.trim()
-        throw Refused(if (text.isNullOrEmpty() || text.length > 200) "The server answered $responseCode" else text)
+        val message = if (text.isNullOrEmpty() || text.length > 200) "The server answered $responseCode" else text
+        throw if (responseCode == 401) LoggedOut(message) else Refused(message)
     }
 
     /** Cancelling the coroutine closes the connection, which ends a read or a write that is waiting. */
@@ -95,6 +123,7 @@ class Api(val base: String) {
         conn.connectTimeout = timeout.coerceAtMost(15_000)
         conn.readTimeout = timeout
         conn.useCaches = false
+        headers.forEach(conn::setRequestProperty)
         val closer = launch {
             try {
                 awaitCancellation()

@@ -65,7 +65,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import id.situs.fshare.Api
 import id.situs.fshare.Kind
@@ -247,7 +249,7 @@ private fun MediaPreview(api: Api, file: SharedFile) {
     val context = LocalContext.current
     var failed by remember { mutableStateOf(false) }
     val player = remember(file.id) {
-        ExoPlayer.Builder(context).setAudioAttributes(AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true).build().apply {
+        ExoPlayer.Builder(context, DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setDefaultRequestProperties(api.headers))).setAudioAttributes(AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true).build().apply {
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     failed = true

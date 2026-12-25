@@ -5,6 +5,8 @@ Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later. The serv
 
 ## What it does
 
+- **Shared** and **My files**: the shared files need no login. My files are only for your account, which is made on the server (see the README of the website).
+  Files go to the one that is open, also what other apps share.
 - The same history as the web page: the newest file at the bottom, grouped by day, this phone's own files on the right. Search by name. The list
   refreshes every 5 seconds while the app is open.
 - **Send**: choose files in the app, or use Share in any other app. Shared text is sent as a text file. Uploads go one at a time, show their progress,
@@ -18,8 +20,8 @@ Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later. The serv
 It starts with `mf-asus.local:3004`. Tap "fshare" at the top to change it. Names that end in `.local` do not work on every phone (older versions
 of Android and some networks do not look them up): use the computer's IP address then. Without a port, 3004 is used.
 
-There is no login and the connection is plain HTTP, like the web page: anyone on the network can read and remove the files. Use it on a trusted
-network only.
+The connection is plain HTTP, like the web page, and anyone on the network can read and remove the shared files. Use it on a trusted network only.
+The login is kept in the app's own storage, left out of Android's backup, and forgotten when the server address changes.
 
 ## Build
 
@@ -47,7 +49,7 @@ cd ../fshare-web && cargo build && HOME=/tmp/fshare-test ./target/debug/fshare
 | `Api.kt` | The server's API |
 | `Uploads.kt` | The queue, and the service that keeps it going |
 | `FshareViewModel.kt` | The list, what other apps share, downloads |
-| `Settings.kt` | The server's address, and which files this phone sent |
-| `ui/App.kt`, `ui/Viewer.kt` | The history, and a file over the whole screen |
+| `Settings.kt` | The server's address, the login, and which files this phone sent |
+| `ui/App.kt`, `ui/Viewer.kt` | The history and the login, and a file over the whole screen |
 | `ui/Pictures.kt`, `ui/Wallpaper.kt`, `ui/Theme.kt` | Small pictures, the doodles behind the history, colours |
 | `tools/make_icons.py` | Writes the icons ([Lucide](https://lucide.dev), ISC License) and the logo as vector drawables |

@@ -24,8 +24,11 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
     private val settings = (app as FshareApp).settings
     val uploads = (app as FshareApp).uploads
 
-    var api by mutableStateOf(Api(settings.server))
+    var api by mutableStateOf(settings.api)
         private set
+
+    /** the files of the account are asked for, but nobody is logged in */
+    val loggedOut get() = api.private && settings.token == null
     val sent get() = settings.sent
 
     /** newest first; null until the server has answered once */
@@ -44,8 +47,8 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            uploads.finished.collect { file ->
-                files = listOf(file) + files.orEmpty().filter { it.id != file.id }
+            uploads.finished.collect { (to, file) ->
+                if (to.private == api.private && to.base == api.base) files = listOf(file) + files.orEmpty().filter { it.id != file.id }
                 refresh()
             }
         }
@@ -60,6 +63,7 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun refresh() {
+        if (loggedOut) return
         val api = api
         try {
             val sentBefore = settings.sent
@@ -69,8 +73,14 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
             online = true
             failed = false
             // files that are gone are forgotten; an upload that finished meanwhile may not be in this list yet
-            val ids = list.mapTo(HashSet()) { it.id }
-            settings.sent = settings.sent.filterTo(HashSet()) { it in ids || it !in sentBefore }
+            if (!api.private) {
+                val ids = list.mapTo(HashSet()) { it.id }
+                settings.sent = settings.sent.filterTo(HashSet()) { it in ids || it !in sentBefore }
+            }
+        } catch (_: LoggedOut) {
+            if (api !== this.api) return
+            settings.token = null
+            restart()
         } catch (_: IOException) {
             if (api !== this.api) return
             online = false
@@ -81,8 +91,47 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
     fun changeServer(address: String) {
         if (address == settings.server) return
         settings.server = address
-        api = Api(address)
+        restart()
+    }
+
+    fun show(private: Boolean) {
+        if (private == settings.private) return
+        settings.private = private
+        query = ""
+        restart()
+    }
+
+    /** Null when it worked, else what went wrong. */
+    suspend fun login(name: String, password: String): String? = try {
+        val token = Api(settings.server).login(name, password)
+        settings.token = token
+        restart()
+        null
+    } catch (e: Refused) {
+        e.message
+    } catch (_: IOException) {
+        "Could not reach the server. Try again."
+    }
+
+    fun logout() {
+        val old = api
+        settings.token = null
+        restart()
+        viewModelScope.launch {
+            try {
+                old.logout()
+            } catch (_: LoggedOut) { // it had ended already
+            } catch (_: IOException) {
+                toast("Logged out on this phone. The server could not be told.")
+            }
+        }
+    }
+
+    /** Another server, account or space: everything on the screen is of the old one. */
+    private fun restart() {
+        api = settings.api
         files = null
+        viewed = null
         online = false
         failed = false
         viewModelScope.launch { refresh() }
@@ -124,6 +173,7 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
         val name = saveName(file.name)
         val request = DownloadManager.Request(api.fileUrl(file.id).toUri()).setTitle(file.name).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, Uri.encode(name))
+        api.headers.forEach(request::addRequestHeader)
         file.previewType?.let(request::setMimeType)
         try {
             app.getSystemService(DownloadManager::class.java).enqueue(request)

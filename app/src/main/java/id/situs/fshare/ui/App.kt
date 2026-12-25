@@ -36,11 +36,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -55,6 +57,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -66,10 +69,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,8 +114,8 @@ fun App(model: FshareViewModel) {
         Wallpaper()
         Column(Modifier.fillMaxSize().imePadding()) {
             Header(model) { address = true }
-            History(model, Modifier.weight(1f), download) { address = true }
-            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+            if (model.loggedOut) Login(model, Modifier.weight(1f)) else History(model, Modifier.weight(1f), download) { address = true }
+            if (!model.loggedOut) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                 Row(
                     Modifier.widthIn(max = 820.dp).fillMaxWidth().shadow(4.dp, CircleShape).background(Color.White).clickable(role = Role.Button) { picker.launch(arrayOf("*/*")) }.padding(start = 18.dp, top = 7.dp, end = 7.dp, bottom = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -146,7 +153,7 @@ private fun rememberDownload(model: FshareViewModel): (SharedFile) -> Unit {
 
 @Composable
 private fun Header(model: FshareViewModel, onAddress: () -> Unit) {
-    Box(Modifier.fillMaxWidth().shadow(3.dp).background(Color.White).statusBarsPadding(), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxWidth().shadow(3.dp).background(Color.White).statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             Modifier.widthIn(max = 844.dp).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -164,14 +171,67 @@ private fun Header(model: FshareViewModel, onAddress: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.size(8.dp).background(if (model.online) Color(0xFF20B579) else Color(0xFFE39B34), CircleShape))
                         val count = model.files?.size ?: 0
-                        val status = if (model.online) "${serverName(model.api.base)} · $count ${if (count == 1) "file" else "files"}" else if (model.failed) "Reconnecting…" else "Connecting…"
+                        val status = if (model.loggedOut) "${serverName(model.api.base)} · logged out" else if (model.online) "${serverName(model.api.base)} · $count ${if (count == 1) "file" else "files"}" else if (model.failed) "Reconnecting…" else "Connecting…"
                         Label(status, style = type(13.sp, Muted), maxLines = 1)
                     }
                 }
             }
             Search(model.query, { model.query = it }, Modifier.widthIn(max = 235.dp).weight(.85f))
         }
+        Row(
+            Modifier.widthIn(max = 844.dp).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Space("Shared", !model.api.private) { model.show(false) }
+            Space("My files", model.api.private) { model.show(true) }
+            Spacer(Modifier.weight(1f))
+            if (model.api.private && !model.loggedOut) Button("Log out", back = Color.Transparent, ink = Muted, onClick = model::logout)
+        }
     }
+}
+
+@Composable
+private fun Space(name: String, chosen: Boolean, onClick: () -> Unit) =
+    Button(name, Modifier.semantics { selected = chosen }, back = if (chosen) Color(0xFFE9F2FF) else Color.Transparent, ink = if (chosen) Color(0xFF1558CF) else Muted, onClick = onClick)
+
+@Composable
+private fun Login(model: FshareViewModel, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    var name by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val login = {
+        if (!busy) scope.launch {
+            busy = true
+            error = if (name.isBlank() || password.isEmpty()) "Type your name and password." else model.login(name, password)
+            busy = false
+        }
+    }
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 340.dp).fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp)).background(Color.White).padding(20.dp), Arrangement.spacedBy(12.dp)) {
+            Label("Log in to see your files", style = type(18.sp, weight = FontWeight.Bold))
+            Label("Only you can see what is in My files.", style = type(14.sp, Muted))
+            Input("Name", name, { name = it; error = null }, KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next), Modifier.semantics { contentType = ContentType.Username })
+            Input(
+                "Password", password, { password = it; error = null }, KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                Modifier.semantics { contentType = ContentType.Password }, PasswordVisualTransformation(),
+            ) { login() }
+            error?.let { Label(it, style = type(13.sp, Red)) }
+            Button(if (busy) "Logging in…" else "Log in", Modifier.align(Alignment.End)) { login() }
+        }
+    }
+}
+
+@Composable
+private fun Input(
+    label: String, value: String, onChange: (String) -> Unit, keyboard: KeyboardOptions, modifier: Modifier = Modifier, look: VisualTransformation = VisualTransformation.None, onDone: () -> Unit = {},
+) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Label(label, style = type(14.sp, weight = FontWeight.SemiBold))
+    BasicTextField(
+        value, onChange, modifier.fillMaxWidth().background(Field, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFD5DFEB), RoundedCornerShape(12.dp)).padding(14.dp).semantics { contentDescription = label },
+        singleLine = true, textStyle = type(), cursorBrush = SolidColor(Blue), keyboardOptions = keyboard, keyboardActions = KeyboardActions(onDone = { onDone() }), visualTransformation = look,
+    )
 }
 
 @Composable
@@ -206,7 +266,7 @@ private fun History(model: FshareViewModel, modifier: Modifier, onDownload: (Sha
     val today = LocalDate.now() // the list is asked for every five seconds, but this is only read when something changed
     val files = model.files
     val rows = remember(files, model.query, today, locale) { timeline(files.orEmpty(), model.query, today, ZoneId.systemDefault(), locale) }
-    val uploads = model.uploads.list
+    val uploads = model.uploads.list.filter { it.api.private == model.api.private }
     var removing by remember { mutableStateOf<SharedFile?>(null) }
 
     val latest by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 150 } }
@@ -239,7 +299,7 @@ private fun History(model: FshareViewModel, modifier: Modifier, onDownload: (Sha
                 when (row) {
                     is HistoryRow.Day -> Label(row.label, Modifier.padding(top = 10.dp).shadow(1.dp, CircleShape).background(Color.White).padding(horizontal = 14.dp, vertical = 5.dp), type(13.sp, Color(0xFF506682), FontWeight.SemiBold))
                     is HistoryRow.Item -> {
-                        val own = row.file.id in model.sent
+                        val own = model.api.private || row.file.id in model.sent
                         Message(own, { IconButton(R.drawable.ic_trash_2, "Remove ${row.file.name}", tint = Color(0xFF5A7192), icons = 18.dp) { removing = row.file } }) {
                             FileBubble(model.api, row.file, own, Modifier.widthIn(max = bubble), { model.viewed = row.file }) { onDownload(row.file) }
                         }
@@ -254,7 +314,7 @@ private fun History(model: FshareViewModel, modifier: Modifier, onDownload: (Sha
     }
     removing?.let { file ->
         Ask("Remove this file?", { removing = null }, "Remove", danger = true, onAction = { removing = null; model.remove(file) }) {
-            Label("${file.name} is removed from fshare for everyone. This cannot be undone.")
+            Label("${file.name} is removed from fshare${if (model.api.private) "" else " for everyone"}. This cannot be undone.")
         }
     }
 }
@@ -322,7 +382,7 @@ private fun Empty(model: FshareViewModel, onAddress: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(30.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Box(Modifier.size(62.dp).background(Color.White, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) { Icon(if (lost) R.drawable.ic_server else R.drawable.logo, Blue, 30.dp) }
         Label(if (lost) "Can't reach the server" else if (searching) "No matching files" else "No files yet", Modifier.padding(top = 14.dp, bottom = 4.dp), type(18.sp, Color(0xFF223D62), FontWeight.Bold))
-        val text = if (lost) "Nothing answers at ${model.api.base.substringAfter("://")}. The phone has to be on the same network." else if (searching) "Try a different file name." else "Send a file to start your history."
+        val text = if (lost) "Nothing answers at ${model.api.base.substringAfter("://")}. The phone has to be on the same network." else if (searching) "Try a different file name." else if (model.api.private) "Files you send here are only for you." else "Send a file to start your history."
         Label(text, Modifier.widthIn(max = 320.dp), type(color = Color(0xFF4C6588)).copy(textAlign = TextAlign.Center))
         if (lost) Button("Change address", Modifier.padding(top = 16.dp), onClick = onAddress)
     }

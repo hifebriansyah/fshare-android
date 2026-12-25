@@ -47,7 +47,8 @@ sealed interface Source {
     data class Text(val name: String, val text: String) : Source
 }
 
-class Upload(val id: Int, val source: Source, name: String) {
+/** [api] is where it goes: what is shown may have changed when its turn comes. */
+class Upload(val id: Int, val source: Source, val api: Api, name: String) {
     var name by mutableStateOf(name)
     var started by mutableStateOf(false)
     var progress by mutableFloatStateOf(-1f) // -1 while the size is not known
@@ -63,11 +64,12 @@ class Uploads(private val app: Application, private val settings: Settings) {
     /** waiting, being sent, or failed; in the order they were chosen */
     val list = mutableStateListOf<Upload>()
     val waiting get() = list.filter { it.error == null }
-    val finished = MutableSharedFlow<SharedFile>(extraBufferCapacity = 64)
+    val finished = MutableSharedFlow<Pair<Api, SharedFile>>(extraBufferCapacity = 64)
 
     fun add(sources: List<Source>) {
         if (sources.isEmpty()) return
-        val added = sources.map { Upload(++last, it, if (it is Source.Text) it.name else "Shared file") }
+        val api = settings.api
+        val added = sources.map { Upload(++last, it, api, if (it is Source.Text) it.name else "Shared file") }
         list += added
         scope.launch { // the names, before it is their turn
             for (upload in added) if (upload.source is Source.Content) withContext(Dispatchers.IO) { nameOf(upload.source.uri) }?.let { upload.name = uploadName(it) }
@@ -93,10 +95,10 @@ class Uploads(private val app: Application, private val settings: Settings) {
             val file = withContext(Dispatchers.IO) {
                 val (name, size, stream) = open(upload.source)
                 upload.name = name
-                stream.use { content -> Api(settings.server).upload(name, size, content) { if (size > 0) upload.progress = it.toFloat() / size } }
+                stream.use { content -> upload.api.upload(name, size, content) { if (size > 0) upload.progress = it.toFloat() / size } }
             }
-            settings.sent += file.id
-            finished.emit(file)
+            if (!upload.api.private) settings.sent += file.id
+            finished.emit(upload.api to file)
             list -= upload
         } catch (e: Refused) {
             upload.error = e.message

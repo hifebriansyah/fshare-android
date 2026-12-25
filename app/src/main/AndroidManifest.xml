@@ -12,6 +12,7 @@
     <!-- The server is plain HTTP on the home network, at an address the user may change. -->
     <application
         android:name=".FshareApp"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"
