@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -62,7 +63,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -75,18 +75,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -191,7 +189,7 @@ private fun Header(model: FshareViewModel, onAddress: () -> Unit, onAct: (Acting
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.size(8.dp).background(if (model.online) Color(0xFF20B579) else Color(0xFFE39B34), CircleShape))
                         val count = model.files?.size ?: 0
-                        val status = if (model.loggedOut) "${serverName(model.api.base)} · logged out" else if (model.online) "${serverName(model.api.base)} · $count ${if (count == 1) "file" else "files"}" else if (model.failed) "Reconnecting…" else "Connecting…"
+                        val status = if (model.loggedOut) "${serverName(model.server)} · logged out" else if (model.online) "${serverName(model.server)} · $count ${if (count == 1) "file" else "files"}" else if (model.failed) "Reconnecting…" else "Connecting…"
                         Label(status, style = type(13.sp, Muted), maxLines = 1)
                     }
                 }
@@ -201,11 +199,16 @@ private fun Header(model: FshareViewModel, onAddress: () -> Unit, onAct: (Acting
         Row(
             Modifier.widthIn(max = 844.dp).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Space("Shared", !model.api.private) { model.show(false) }
             Space("My files", model.api.private) { model.show(true) }
             Spacer(Modifier.weight(1f))
-            if (model.api.private && !model.loggedOut) Button("Log out", back = Color.Transparent, ink = Muted, onClick = model::logout)
+            if (model.api.needsLogin && !model.loggedOut) IconButton(R.drawable.ic_log_out, "Log out", onClick = model::logout)
+            Row(Modifier.clip(CircleShape).background(Field).padding(3.dp)) {
+                Route("Local", !model.tunnel) { model.useTunnel(false) }
+                Route("Tunnel", model.tunnel) { model.useTunnel(true) }
+            }
         }
         if (!model.loggedOut) Places(model, rememberCoroutineScope(), onAct)
     }
@@ -388,44 +391,30 @@ private fun SyncBar(model: FshareViewModel) {
 private fun Space(name: String, chosen: Boolean, onClick: () -> Unit) =
     Button(name, Modifier.semantics { selected = chosen }, back = if (chosen) Color(0xFFE9F2FF) else Color.Transparent, ink = if (chosen) Color(0xFF1558CF) else Muted, onClick = onClick)
 
+/** One half of the switch between the home network and the internet. */
 @Composable
-private fun Login(model: FshareViewModel, modifier: Modifier) {
-    val scope = rememberCoroutineScope()
-    var name by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val login = {
-        if (!busy) scope.launch {
-            busy = true
-            error = if (name.isBlank() || password.isEmpty()) "Type your name and password." else model.login(name, password)
-            busy = false
-        }
-    }
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Column(Modifier.widthIn(max = 340.dp).fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp)).background(Color.White).padding(20.dp), Arrangement.spacedBy(12.dp)) {
-            Label("Log in to see your files", style = type(18.sp, weight = FontWeight.Bold))
-            Label("Only you can see what is in My files.", style = type(14.sp, Muted))
-            Input("Name", name, { name = it; error = null }, KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next), Modifier.semantics { contentType = ContentType.Username })
-            Input(
-                "Password", password, { password = it; error = null }, KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                Modifier.semantics { contentType = ContentType.Password }, PasswordVisualTransformation(),
-            ) { login() }
-            error?.let { Label(it, style = type(13.sp, Red)) }
-            Button(if (busy) "Logging in…" else "Log in", Modifier.align(Alignment.End)) { login() }
-        }
-    }
-}
+private fun Route(name: String, chosen: Boolean, onClick: () -> Unit) = Box(
+    Modifier.heightIn(min = 38.dp).clip(CircleShape).background(if (chosen) Color.White else Color.Transparent).selectable(chosen, role = Role.RadioButton, onClick = onClick).padding(horizontal = 11.dp),
+    contentAlignment = Alignment.Center,
+) { Label(name, style = type(13.sp, if (chosen) Color(0xFF1558CF) else Muted, FontWeight.SemiBold), maxLines = 1) }
 
 @Composable
-private fun Input(
-    label: String, value: String, onChange: (String) -> Unit, keyboard: KeyboardOptions, modifier: Modifier = Modifier, look: VisualTransformation = VisualTransformation.None, onDone: () -> Unit = {},
-) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Label(label, style = type(14.sp, weight = FontWeight.SemiBold))
-    BasicTextField(
-        value, onChange, modifier.fillMaxWidth().background(Field, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFFD5DFEB), RoundedCornerShape(12.dp)).padding(14.dp).semantics { contentDescription = label },
-        singleLine = true, textStyle = type(), cursorBrush = SolidColor(Blue), keyboardOptions = keyboard, keyboardActions = KeyboardActions(onDone = { onDone() }), visualTransformation = look,
-    )
+private fun Login(model: FshareViewModel, modifier: Modifier) {
+    val browser = LocalUriHandler.current
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 340.dp).fillMaxWidth().shadow(2.dp, RoundedCornerShape(20.dp)).background(Color.White).padding(20.dp), Arrangement.spacedBy(12.dp)) {
+            Label(if (model.api.private) "Log in to see your files" else "Log in to see the files", style = type(18.sp, weight = FontWeight.Bold))
+            Label(if (model.api.private) "Only you can see what is in My files." else "Through the tunnel the shared files need a login too.", style = type(14.sp, Muted))
+            model.loginError?.let { Label(it, style = type(13.sp, Red)) }
+            Button(if (model.loggingIn) "Logging in…" else "Sign in with Google", Modifier.align(Alignment.End)) {
+                if (!model.loggingIn) try {
+                    browser.openUri(model.startLogin().toString())
+                } catch (_: IllegalArgumentException) {
+                    model.loginError = "There is no browser on this phone."
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -573,15 +562,15 @@ private fun Empty(model: FshareViewModel, onAddress: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(30.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Box(Modifier.size(62.dp).background(Color.White, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) { Icon(if (lost) R.drawable.ic_server else R.drawable.logo, Blue, 30.dp) }
         Label(if (lost) "Can't reach the server" else if (searching) "No matching files" else if (trash) "The trash is empty" else if (model.place.person != null) "No photos" else if (folder) "No files in this folder" else "No files yet", Modifier.padding(top = 14.dp, bottom = 4.dp), type(18.sp, Color(0xFF223D62), FontWeight.Bold))
-        val text = if (lost) "Nothing answers at ${model.api.base.substringAfter("://")}. The phone has to be on the same network." else if (searching) "Try a different file name." else if (trash) "What you remove stays here for 30 days." else if (model.place.person != null) "The photos of this person are gone." else if (folder) "Files you send now go in here." else if (model.api.private) "Files you send here are only for you." else "Send a file to start your history."
+        val text = if (lost) "Nothing answers at ${model.api.base.substringAfter("://")}. " + (if (model.tunnel) "The phone and the server both need internet." else "The phone has to be on the same network, or use Tunnel.") else if (searching) "Try a different file name." else if (trash) "What you remove stays here for 30 days." else if (model.place.person != null) "The photos of this person are gone." else if (folder) "Files you send now go in here." else if (model.api.private) "Files you send here are only for you." else "Send a file to start your history."
         Label(text, Modifier.widthIn(max = 320.dp), type(color = Color(0xFF4C6588)).copy(textAlign = TextAlign.Center))
-        if (lost) Button("Change address", Modifier.padding(top = 16.dp), onClick = onAddress)
+        if (lost && !model.tunnel) Button("Change address", Modifier.padding(top = 16.dp), onClick = onAddress)
     }
 }
 
 @Composable
 private fun AddressDialog(model: FshareViewModel, onClose: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf(model.api.base.removePrefix("http://")) }
+    var text by rememberSaveable { mutableStateOf(model.server.removePrefix("http://")) }
     var wrong by remember { mutableStateOf(false) }
     val save = {
         val address = serverAddress(text)
@@ -592,7 +581,7 @@ private fun AddressDialog(model: FshareViewModel, onClose: () -> Unit) {
         }
     }
     Ask("Server address", onClose, "Save", onAction = save) {
-        Label("The computer that runs fshare, on your own network. If its name does not work on this phone, use its IP address.", style = type(14.sp, Muted))
+        Label("For Local: the computer that runs fshare, on your own network. If its name does not work on this phone, use its IP address.", style = type(14.sp, Muted))
         BasicTextField(
             text, { text = it; wrong = false },
             Modifier.fillMaxWidth().background(Field, RoundedCornerShape(12.dp)).border(1.dp, if (wrong) Red else Color(0xFFD5DFEB), RoundedCornerShape(12.dp)).padding(14.dp).semantics { contentDescription = "Server address" },

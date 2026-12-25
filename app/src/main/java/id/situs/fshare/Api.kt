@@ -1,11 +1,13 @@
 package id.situs.fshare
 
 import android.net.Uri
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
@@ -21,19 +23,26 @@ open class Refused(message: String, val status: Int = 0) : IOException(message)
 /** Nobody is logged in, or the session has ended. */
 class LoggedOut(message: String) : Refused(message, 401)
 
+/** Cloudflare takes at most 100 MB in one request, so through the tunnel a bigger file goes in parts. */
+private const val PART = 50L * 1024 * 1024
+
 /** The fshare server (../fshare-web/src/main.rs). [base] is e.g. http://mf-asus.local:3004. With [private] it is about the files of the account. */
 class Api(val base: String, val private: Boolean = false, private val token: String? = null) {
     private val space = if (private) "/me" else ""
 
+    /** From outside also the shared files need a login. */
+    val outside = base.startsWith("https://")
+    val needsLogin = private || outside
+
     /** What Android's downloader and players have to send along. */
-    val headers: Map<String, String> = if (private && token != null) mapOf("Authorization" to "Bearer $token") else emptyMap()
+    val headers: Map<String, String> = if (needsLogin && token != null) mapOf("Authorization" to "Bearer $token") else emptyMap()
 
     fun fileUrl(id: String) = "$base$space/files/$id"
     fun previewUrl(id: String) = "$base$space/preview/$id"
 
-    /** Gives the token of a new session. */
-    suspend fun login(name: String, password: String): String = request("/api/login") { conn ->
-        conn.send("POST", JSONObject().put("name", name).put("password", password))
+    /** Changes the code of a login (see [SignIn]) for the token of a new session. */
+    suspend fun token(code: String, verifier: String): String = request("/api/token") { conn ->
+        conn.send("POST", JSONObject().put("code", code).put("verifier", verifier))
         conn.expect(200)
         try {
             JSONObject(conn.text()).getString("token")
@@ -154,32 +163,55 @@ class Api(val base: String, val private: Boolean = false, private val token: Str
     }
 
     /** [size] is -1 when it is not known. [to] says where it goes: folder, path, at and sha256, as the server knows them. [onProgress] gets the bytes sent so far, on another thread. */
-    suspend fun upload(name: String, size: Long, content: InputStream, to: Map<String, String> = emptyMap(), onProgress: (Long) -> Unit = {}): SharedFile =
-        request("$space/api/files?" + (to + ("name" to name)).entries.joinToString("&") { "${it.key}=${Uri.encode(it.value)}" }, timeout = 60_000) { conn ->
-            conn.requestMethod = "POST"
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/octet-stream")
-            if (size >= 0) conn.setFixedLengthStreamingMode(size) else conn.setChunkedStreamingMode(0)
-            try {
-                conn.outputStream.use { out ->
-                    val buffer = ByteArray(64 * 1024)
-                    var sent = 0L
-                    while (true) {
-                        val n = content.read(buffer)
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
-                        sent += n
-                        onProgress(sent)
-                    }
-                }
-            } catch (e: IOException) {
-                // the server may have refused it before the end, and says why
-                runCatching { conn.expect(201) }.exceptionOrNull()?.let { if (it is Refused) throw it }
-                throw e
+    suspend fun upload(name: String, size: Long, content: InputStream, to: Map<String, String> = emptyMap(), onProgress: (Long) -> Unit = {}): SharedFile {
+        val which = to + ("name" to name)
+        if (!outside || size in 0..PART) return add(which) { it.sendContent(content, size, Long.MAX_VALUE, onProgress) }
+        val id = UUID.randomUUID().toString().replace("-", "")
+        var at = 0L
+        while (size < 0 || at < size) {
+            val length = if (size < 0) -1 else minOf(PART, size - at)
+            val sent = request("$space/api/parts/$id?at=$at", timeout = 60_000) { conn ->
+                conn.sendContent(content, length, PART) { onProgress(at + it) }.also { conn.expect(204) }
             }
+            at += sent
+            if (sent < PART) break
+        }
+        return add(which + mapOf("parts" to id, "size" to "$at")) { it.sendContent(ByteArrayInputStream(ByteArray(0)), 0, 0) {} }
+    }
+
+    private suspend fun add(which: Map<String, String>, send: (HttpURLConnection) -> Unit): SharedFile =
+        request("$space/api/files?" + which.entries.joinToString("&") { "${it.key}=${Uri.encode(it.value)}" }, timeout = 90_000) { conn ->
+            send(conn)
             conn.expect(201)
             parseFile(JSONObject(conn.text()))
         }
+
+    /** Sends at most [max] bytes and gives how many it were. [size] is -1 when that is not known before. */
+    private fun HttpURLConnection.sendContent(content: InputStream, size: Long, max: Long, onProgress: (Long) -> Unit): Long {
+        requestMethod = "POST"
+        doOutput = true
+        setRequestProperty("Content-Type", "application/octet-stream")
+        if (size >= 0) setFixedLengthStreamingMode(size) else setChunkedStreamingMode(0)
+        var sent = 0L
+        try {
+            outputStream.use { out ->
+                val buffer = ByteArray(64 * 1024)
+                val end = if (size >= 0 && max != Long.MAX_VALUE) size else max
+                while (sent < end) {
+                    val n = content.read(buffer, 0, minOf(buffer.size.toLong(), end - sent).toInt())
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    sent += n
+                    onProgress(sent)
+                }
+            }
+        } catch (e: IOException) {
+            // the server may have refused it before the end, and says why
+            runCatching { expect(201, 204) }.exceptionOrNull()?.let { if (it is Refused) throw it }
+            throw e
+        }
+        return sent
+    }
 
     private fun HttpURLConnection.send(method: String, json: JSONObject) {
         requestMethod = method

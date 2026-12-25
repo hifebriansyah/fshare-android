@@ -110,6 +110,9 @@ fun saveName(name: String) = name.map { if (it in "\\/:*?\"<>|" || it.isISOContr
 
 const val DEFAULT_SERVER = "http://mf-asus.local:3004"
 
+/** The same server from anywhere, through a Cloudflare Tunnel. Everything there needs a login, also the shared files. */
+const val TUNNEL = "https://fshare.situs.id"
+
 /** "mf-asus.local" or "http://192.168.1.5:3004/" as the start of every address; null when it is not one. Without a port it is 3004. */
 fun serverAddress(text: String): String? {
     val typed = text.trim().trimEnd('/')

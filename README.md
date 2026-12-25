@@ -1,11 +1,11 @@
 # fshare for Android
 
-The native Android app of [fshare](https://github.com/hifebriansyah/fshare-web) (project `../fshare-web`): share files between devices on the home network.
+The native Android app of [fshare](https://github.com/hifebriansyah/fshare-web) (project `../fshare-web`): share files between devices, at home and from anywhere.
 Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later.
 
 ## What it does
 
-- **Shared** and **My files**: the shared files need no login. My files are only for your account, which is made on the server (see the README of the website).
+- **Shared** and **My files**: the shared files need no login at home. My files are only for your account.
   Files go to the one that is open, also what other apps share.
 - The same history as the web page: the newest file at the bottom, grouped by day, this phone's own files on the right. Search by name, in all folders. The list
   refreshes every 5 seconds while the app is open.
@@ -22,13 +22,24 @@ Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later.
   ones and each new one. Only on Wi-Fi, also when the app is closed. What the server has already is not sent again. Pictures of
   other apps (WhatsApp, Instagram, downloads), screen recordings and recordings of phone calls are left out. It is a copy, one way: nothing is ever deleted, not on the phone and not on the server.
 
+## Local and Tunnel
+
+The switch at the top chooses how the app reaches the server. Both show the same files, and one login is good for both.
+
+- **Local**: the address on the home network. Faster, and the shared files need no login.
+- **Tunnel**: `https://fshare.situs.id`, from anywhere. Everything needs a login. Files over 50 MB go in parts, because Cloudflare takes at most 100 MB
+  in one request.
+
+The login opens the browser: Google, then "Continue", and back to the app. There are no passwords. It needs internet, also at home. Accounts are
+made on the server (see the README of the website).
+
 ## Server address
 
-It starts with `mf-asus.local:3004`. Tap "fshare" at the top to change it. Names that end in `.local` do not work on every phone (older versions
+This is the address for Local. It starts with `mf-asus.local:3004`. Tap "fshare" at the top to change it. Names that end in `.local` do not work on every phone (older versions
 of Android and some networks do not look them up): use the computer's IP address then. Without a port, 3004 is used.
 
-The connection is plain HTTP, like the web page, and anyone on the network can read and remove the shared files. Use it on a trusted network only.
-The login is kept in the app's own storage, left out of Android's backup, and forgotten when the server address changes.
+The connection at home is plain HTTP, like the web page, and anyone on the network can read and remove the shared files. Use it on a trusted network only.
+The login is kept in the app's own storage, left out of Android's backup, and forgotten when this address changes.
 
 ## Build
 
@@ -57,6 +68,7 @@ cd ../fshare-web && cargo build && HOME=/tmp/fshare-test ./target/debug/fshare
 | `Uploads.kt` | The queue, and the service that keeps it going |
 | `Sync.kt` | Photo sync: what is new, and the jobs that send it |
 | `FshareViewModel.kt` | The list, what other apps share, downloads |
+| `SignIn.kt` | The login through the browser |
 | `Settings.kt` | The server's address, the login, and which files this phone sent |
 | `ui/App.kt`, `ui/Viewer.kt` | The history and the login, and a file over the whole screen |
 | `ui/Pictures.kt`, `ui/Wallpaper.kt`, `ui/Theme.kt` | Small pictures, the doodles behind the history, colours |

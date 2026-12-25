@@ -18,7 +18,7 @@
     <!-- Only Android 9 and older need it to save into Downloads. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
-    <!-- The server is plain HTTP on the home network, at an address the user may change. -->
+    <!-- At home the server is plain HTTP, at an address the user may change. -->
     <application
         android:name=".FshareApp"
         android:allowBackup="false"
@@ -42,6 +42,13 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- The browser comes back here after the login. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="fshare" android:host="signin" />
             </intent-filter>
         </activity>
 

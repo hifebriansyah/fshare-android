@@ -75,4 +75,15 @@ class FilesTest {
         val people = parsePeople("""[{"id":"a","name":"Ani","count":4,"face":"/face/f/0"},{"id":"b","name":"","count":3,"face":"/face/g/1"}]""")
         assertEquals(listOf(Person("a", "Ani", 4, "/face/f/0"), Person("b", "", 3, "/face/g/1")), people)
     }
+
+    @Test fun `a login has a secret of its own`() {
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", SignIn.challenge("abc"))
+        assertTrue(SignIn.random().matches(Regex("[0-9a-f]{64}")) && SignIn.random() != SignIn.random())
+    }
+
+    @Test fun `through the tunnel everything needs a login`() {
+        assertEquals(listOf(false, true, true, true), listOf(Api(DEFAULT_SERVER), Api(DEFAULT_SERVER, true), Api(TUNNEL), Api(TUNNEL, true)).map { it.needsLogin })
+        assertEquals(emptyMap<String, String>(), Api(DEFAULT_SERVER, token = "ani.1").headers)
+        assertEquals(mapOf("Authorization" to "Bearer ani.1"), Api(TUNNEL, token = "ani.1").headers)
+    }
 }

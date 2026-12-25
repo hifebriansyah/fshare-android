@@ -22,7 +22,7 @@ class Settings(context: Context) {
             prefs.edit { putBoolean("private", value) }
         }
 
-    /** The session of the account; it belongs to one server. */
+    /** The session of the account; it belongs to one server, and is good on both of its addresses. */
     var token: String?
         get() = savedToken
         set(value) {
@@ -41,8 +41,21 @@ class Settings(context: Context) {
             prefs.edit { putBoolean("sync", value) }
         }
 
-    val api get() = Api(server, private, token)
+    private var savedTunnel by mutableStateOf(prefs.getBoolean("tunnel", false))
 
+    /** Whether the server is reached through the internet, not on the home network. */
+    var tunnel: Boolean
+        get() = savedTunnel
+        set(value) {
+            savedTunnel = value
+            prefs.edit { putBoolean("tunnel", value) }
+        }
+
+    val signIn = SignIn(prefs)
+    val address get() = if (tunnel) TUNNEL else server
+    val api get() = Api(address, private, token)
+
+    /** The address at home. */
     var server: String
         get() = savedServer
         set(value) {

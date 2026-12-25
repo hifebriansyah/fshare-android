@@ -40,7 +40,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(Locale.ROOT, it) }
 
 /** Copies the photos, videos and voice recordings of this phone to My files, one way: it never deletes or changes anything, here or there. */
 class Sync(private val app: Application, private val settings: Settings) {
@@ -101,9 +100,9 @@ class Sync(private val app: Application, private val settings: Settings) {
         if (!onWifi()) return "Waiting for Wi-Fi"
         state = "Looking for new photos…"
         failed = 0
-        val api = Api(settings.server, true, settings.token)
-        // what this phone has sent to this account before
-        val account = MessageDigest.getInstance("SHA-256").digest("${api.base} ${settings.token?.substringBefore('.')}".toByteArray())
+        val api = Api(settings.address, true, settings.token)
+        // what this phone has sent to this account before, over either address
+        val account = MessageDigest.getInstance("SHA-256").digest("${settings.server} ${settings.token?.substringBefore('.')}".toByteArray())
         val log = File(app.filesDir, "synced-" + hex(account).take(16))
         val new = withContext(Dispatchers.IO) {
             val sent = if (log.exists()) log.readLines().toHashSet() else emptySet()

@@ -32,8 +32,17 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
     var api by mutableStateOf(settings.api)
         private set
 
-    /** the files of the account are asked for, but nobody is logged in */
-    val loggedOut get() = api.private && settings.token == null
+    /** what is asked for needs a login, but nobody is logged in */
+    val loggedOut get() = api.needsLogin && settings.token == null
+
+    /** the address at home, and whether the tunnel is used instead */
+    val server get() = settings.server
+    val tunnel get() = settings.tunnel
+
+    /** the browser came back, and the server is asked for the session */
+    var loggingIn by mutableStateOf(false)
+        private set
+    var loginError by mutableStateOf<String?>(null)
     val sent get() = settings.sent
 
     var place by mutableStateOf(Place())
@@ -109,22 +118,41 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
         restart()
     }
 
+    fun useTunnel(tunnel: Boolean) {
+        if (tunnel == settings.tunnel) return
+        settings.tunnel = tunnel
+        restart()
+    }
+
     fun show(private: Boolean) {
         if (private == settings.private) return
         settings.private = private
         restart()
     }
 
-    /** Null when it worked, else what went wrong. */
-    suspend fun login(name: String, password: String): String? = try {
-        val token = Api(settings.server).login(name, password)
-        settings.token = token
-        restart()
-        null
-    } catch (e: Refused) {
-        e.message
-    } catch (_: IOException) {
-        "Could not reach the server. Try again."
+    /** The page to open in the browser. */
+    fun startLogin(): Uri {
+        loginError = null
+        return settings.signIn.start()
+    }
+
+    private fun finishLogin(uri: Uri) {
+        if (settings.token != null || loggingIn) return
+        val (code, verifier) = settings.signIn.finish(uri) ?: return run { loginError = "This login is too old. Try again." }
+        loggingIn = true
+        loginError = null
+        viewModelScope.launch {
+            try {
+                settings.token = Api(TUNNEL).token(code, verifier)
+                restart()
+            } catch (e: Refused) {
+                loginError = e.message
+            } catch (_: IOException) {
+                loginError = "Could not reach the server. Try again."
+            } finally {
+                loggingIn = false
+            }
+        }
     }
 
     fun logout() {
@@ -148,6 +176,7 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
         viewed = null
         online = false
         failed = false
+        loginError = null
         go(Place())
     }
 
@@ -176,8 +205,9 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
         uploads.add(uris.map { Source.Content(it) }, place.folder)
     }
 
-    /** What another app shared: files, or text, which is sent as a text file. */
+    /** What another app shared: files, or text, which is sent as a text file. Or the browser, back from the login. */
     fun receive(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) return intent.data?.takeIf { it.scheme == "fshare" }?.let(::finishLogin) ?: Unit
         // only files that the other app really opened for us, never a path in this phone's own storage
         val uris = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
