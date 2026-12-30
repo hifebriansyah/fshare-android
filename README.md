@@ -9,8 +9,9 @@ Kotlin and Jetpack Compose, no WebView; Android 8.0 (API 26) and later.
   Files go to the one that is open, also what other apps share.
 - The same history as the web page: the newest file at the bottom, grouped by day, this phone's own files on the right. Search by name, in all folders. The list
   refreshes every 5 seconds while the app is open.
-- **Send**: choose files in the app, or use Share in any other app. Shared text is sent as a text file. Uploads go one at a time, show their progress,
+- **Send**: choose files in the app, take a photo with the camera button, or use Share in any other app. Shared text is sent as a text file. Uploads go one at a time, show their progress,
   can be cancelled, and go on when the app is left.
+- A photo from the camera button is only sent, not kept in the phone's gallery. fshare uses the phone's own camera app, so it needs no camera permission.
 - **Look**: pictures (pinch or tap twice to zoom), video, audio, PDF and text (the first 256 KB).
 - **Download** saves to the phone's Downloads folder, also after the app is closed.
 - **Folders**: make, rename and remove them, and move files into them. A folder itself cannot be moved.
@@ -66,6 +67,7 @@ cd ../fshare-web && cargo build && HOME=/tmp/fshare-test ./target/debug/fshare
 | `Files.kt` | A shared file, the history by day, names, sizes and addresses |
 | `Api.kt` | The server's API |
 | `Uploads.kt` | The queue, and the service that keeps it going |
+| `Camera.kt` | Where the camera app puts a photo that is sent |
 | `Sync.kt` | Photo sync: what is new, and the jobs that send it |
 | `FshareViewModel.kt` | The list, what other apps share, downloads |
 | `SignIn.kt` | The login through the browser |

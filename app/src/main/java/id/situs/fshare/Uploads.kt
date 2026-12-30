@@ -88,6 +88,11 @@ class Uploads(private val app: Application, private val settings: Settings) {
             job?.cancel()
             job = scope.launch { while (true) send(waiting.firstOrNull() ?: break) }
         }
+        forget(upload)
+    }
+
+    private fun forget(upload: Upload) {
+        (upload.source as? Source.Content)?.let { Camera.forget(app, it.uri) }
     }
 
     private suspend fun send(upload: Upload) {
@@ -103,6 +108,7 @@ class Uploads(private val app: Application, private val settings: Settings) {
             if (!upload.api.private) settings.sent += file.id
             finished.emit(upload.api to file)
             list -= upload
+            forget(upload)
         } catch (e: Refused) {
             upload.error = e.message
         } catch (_: IOException) {

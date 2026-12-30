@@ -1,7 +1,9 @@
 package id.situs.fshare.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -94,6 +96,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import id.situs.fshare.Api
+import id.situs.fshare.Camera
 import id.situs.fshare.FshareViewModel
 import id.situs.fshare.Kind
 import id.situs.fshare.Person
@@ -125,6 +128,7 @@ fun App(model: FshareViewModel) {
     var acting by remember { mutableStateOf<Acting?>(null) }
     BackHandler(model.place != Place() && model.viewed == null) { model.up() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.send(it) }
+    val takePhoto = rememberCamera(model)
     val download = rememberDownload(model)
     Box(Modifier.fillMaxSize().background(Sky)) {
         Wallpaper()
@@ -140,6 +144,7 @@ fun App(model: FshareViewModel) {
                 ) {
                     Icon(R.drawable.ic_paperclip, Muted)
                     Label("Send files", Modifier.weight(1f), type(14.sp, Muted), maxLines = 1)
+                    IconButton(R.drawable.ic_camera, "Take a photo", onClick = takePhoto)
                     Button("Choose files", icon = R.drawable.ic_plus) { picker.launch(arrayOf("*/*")) }
                 }
             }
@@ -148,6 +153,27 @@ fun App(model: FshareViewModel) {
     }
     if (address) AddressDialog(model) { address = false }
     acting?.let { now -> Actions(model, now, scope) { acting = it } }
+}
+
+/** Opens the phone's camera app, which needs no permission, and sends the photo. */
+@Composable
+private fun rememberCamera(model: FshareViewModel): () -> Unit {
+    val context = LocalContext.current
+    var photo by rememberSaveable { mutableStateOf<Uri?>(null) } // Android may end this app while the camera is open
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        photo?.let { model.photoTaken(it, taken) }
+        photo = null
+    }
+    return {
+        val uri = Camera.newPhoto(context)
+        photo = uri
+        try {
+            camera.launch(uri)
+        } catch (_: ActivityNotFoundException) {
+            photo = null
+            model.noCamera()
+        }
+    }
 }
 
 /** Android 9 and older ask before the first file is saved. */

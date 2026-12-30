@@ -205,6 +205,11 @@ class FshareViewModel(private val app: Application) : AndroidViewModel(app) {
         uploads.add(uris.map { Source.Content(it) }, place.folder)
     }
 
+    /** The camera app is closed: with a photo in [uri], or without one. */
+    fun photoTaken(uri: Uri, taken: Boolean) = if (taken) send(listOf(uri)) else Camera.forget(app, uri)
+
+    fun noCamera() = toast("There is no camera app on this phone")
+
     /** What another app shared: files, or text, which is sent as a text file. Or the browser, back from the login. */
     fun receive(intent: Intent) {
         if (intent.action == Intent.ACTION_VIEW) return intent.data?.takeIf { it.scheme == "fshare" }?.let(::finishLogin) ?: Unit
